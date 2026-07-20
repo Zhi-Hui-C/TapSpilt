@@ -1,5 +1,11 @@
-import AppTabs from '@/components/app-tabs';
+import { Stack } from 'expo-router';
 
 export default function AppLayout() {
-  return <AppTabs />;
+  return (
+    <Stack>
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="new-group" options={{ title: 'New group', presentation: 'modal' }} />
+      <Stack.Screen name="group/[id]" options={{ title: '' }} />
+    </Stack>
+  );
 }

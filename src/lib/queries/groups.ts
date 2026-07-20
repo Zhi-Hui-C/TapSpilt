@@ -1,0 +1,82 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { useSession } from '@/lib/auth-context';
+import { supabase } from '@/lib/supabase';
+
+/** All groups the signed-in user belongs to (RLS filters server-side). */
+export function useGroups() {
+  return useQuery({
+    queryKey: ['groups'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('groups')
+        .select('*, members(id, display_name, linked_user_id, role)')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/** One group with its members. */
+export function useGroup(groupId: string | undefined) {
+  return useQuery({
+    queryKey: ['group', groupId],
+    enabled: !!groupId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('groups')
+        .select('*, members(id, display_name, linked_user_id, role, joined_at)')
+        .eq('id', groupId!)
+        .single();
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+export function useCreateGroup() {
+  const queryClient = useQueryClient();
+  const { session } = useSession();
+
+  return useMutation({
+    mutationFn: async (input: { name: string; emoji?: string; defaultCurrency?: string }) => {
+      const { data, error } = await supabase
+        .from('groups')
+        .insert({
+          name: input.name,
+          emoji: input.emoji || null,
+          default_currency: input.defaultCurrency ?? 'USD',
+          created_by: session!.user.id,
+        })
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+    },
+  });
+}
+
+/** Add a phantom member (a seat with no linked account) to a group. */
+export function useAddMember(groupId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: { displayName: string }) => {
+      const { data, error } = await supabase
+        .from('members')
+        .insert({ group_id: groupId, display_name: input.displayName })
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['group', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+    },
+  });
+}

@@ -8,24 +8,16 @@ import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 
-export default function HomeScreen() {
+export default function AccountScreen() {
   const { session } = useSession();
 
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <ThemedText type="title" style={styles.title}>
-            BillSplitter
-          </ThemedText>
-          <ThemedText themeColor="textSecondary" style={styles.title}>
-            Signed in as {session?.user.email}
-          </ThemedText>
-          <ThemedText themeColor="textSecondary" style={styles.title}>
-            Groups are coming next.
-          </ThemedText>
+        <ThemedView style={styles.info}>
+          <ThemedText type="subtitle">Account</ThemedText>
+          <ThemedText themeColor="textSecondary">{session?.user.email}</ThemedText>
         </ThemedView>
-
         <PrimaryButton title="Sign out" onPress={() => supabase.auth.signOut()} />
       </SafeAreaView>
     </ThemedView>
@@ -35,24 +27,18 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
     flexDirection: 'row',
+    justifyContent: 'center',
   },
   safeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
     maxWidth: MaxContentWidth,
+    paddingHorizontal: Spacing.four,
+    paddingBottom: BottomTabInset + Spacing.three,
+    justifyContent: 'space-between',
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    gap: Spacing.three,
-  },
-  title: {
-    textAlign: 'center',
+  info: {
+    paddingTop: Spacing.three,
+    gap: Spacing.two,
   },
 });
