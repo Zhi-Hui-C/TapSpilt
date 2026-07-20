@@ -1,0 +1,222 @@
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
+import { ActivityIndicator, FlatList, StyleSheet } from 'react-native';
+
+import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useSession } from '@/lib/auth-context';
+import { formatCents } from '@/lib/money';
+import { useBalances, useExpenses } from '@/lib/queries/expenses';
+import { useAddMember, useGroup } from '@/lib/queries/groups';
+
+export default function GroupScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { session } = useSession();
+  const { data: group, isLoading } = useGroup(id);
+  const { data: expenses } = useExpenses(id);
+  const { data: balances } = useBalances(id);
+  const addMember = useAddMember(id!);
+  const [newMemberName, setNewMemberName] = useState('');
+
+  async function handleAddMember() {
+    const name = newMemberName.trim();
+    if (!name) return;
+    try {
+      await addMember.mutateAsync({ displayName: name });
+      setNewMemberName('');
+    } catch {
+      // shown via addMember.error
+    }
+  }
+
+  if (isLoading || !group) {
+    return (
+      <ThemedView style={styles.loading}>
+        <ActivityIndicator />
+      </ThemedView>
+    );
+  }
+
+  const memberName = (memberId: string | null) =>
+    group.members.find((m) => m.id === memberId)?.display_name ?? '?';
+
+  return (
+    <ThemedView style={styles.container}>
+      <Stack.Screen options={{ title: `${group.emoji ?? '💸'} ${group.name}` }} />
+      <ThemedView style={styles.content}>
+        <FlatList
+          data={expenses ?? []}
+          keyExtractor={(e) => e.id}
+          contentContainerStyle={styles.list}
+          ListHeaderComponent={
+            <>
+              {balances && balances.length > 0 && (
+                <>
+                  <ThemedText
+                    type="smallBold"
+                    themeColor="textSecondary"
+                    style={styles.sectionLabel}>
+                    BALANCES
+                  </ThemedText>
+                  <ThemedView type="backgroundElement" style={styles.balanceCard}>
+                    {balances.map((b) => (
+                      <ThemedView
+                        key={b.member_id}
+                        type="backgroundElement"
+                        style={styles.balanceRow}>
+                        <ThemedText>{b.display_name}</ThemedText>
+                        <ThemedText
+                          style={
+                            (b.balance_cents ?? 0) > 0
+                              ? styles.positive
+                              : (b.balance_cents ?? 0) < 0
+                                ? styles.negative
+                                : undefined
+                          }
+                          themeColor={(b.balance_cents ?? 0) === 0 ? 'textSecondary' : undefined}>
+                          {(b.balance_cents ?? 0) === 0
+                            ? 'settled up'
+                            : formatCents(b.balance_cents ?? 0, group.default_currency)}
+                        </ThemedText>
+                      </ThemedView>
+                    ))}
+                  </ThemedView>
+                </>
+              )}
+
+              <PrimaryButton
+                title="Add expense"
+                onPress={() => router.push(`/group/${group.id}/add-expense`)}
+              />
+
+              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+                EXPENSES
+              </ThemedText>
+              {(expenses?.length ?? 0) === 0 && (
+                <ThemedText themeColor="textSecondary">
+                  No expenses yet — add the first one.
+                </ThemedText>
+              )}
+            </>
+          }
+          renderItem={({ item }) => (
+            <ThemedView type="backgroundElement" style={styles.expenseRow}>
+              <ThemedView type="backgroundElement" style={styles.expenseInfo}>
+                <ThemedText>{item.description}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {memberName(item.paid_by)} paid · {item.expense_date}
+                </ThemedText>
+              </ThemedView>
+              <ThemedText>{formatCents(item.amount_cents, item.currency)}</ThemedText>
+            </ThemedView>
+          )}
+          ListFooterComponent={
+            <>
+              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+                MEMBERS
+              </ThemedText>
+              <ThemedView style={styles.membersList}>
+                {group.members.map((m) => (
+                  <ThemedView key={m.id} type="backgroundElement" style={styles.memberRow}>
+                    <ThemedText>{m.display_name}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {m.linked_user_id === session?.user.id
+                        ? 'you'
+                        : m.linked_user_id
+                          ? ''
+                          : 'no account yet'}
+                    </ThemedText>
+                  </ThemedView>
+                ))}
+              </ThemedView>
+              <ThemedView style={styles.addMember}>
+                <ThemedTextInput
+                  placeholder="Add member by name"
+                  value={newMemberName}
+                  onChangeText={setNewMemberName}
+                  onSubmitEditing={handleAddMember}
+                />
+                <PrimaryButton
+                  title="Add member"
+                  loading={addMember.isPending}
+                  disabled={!newMemberName.trim()}
+                  onPress={handleAddMember}
+                />
+                <FormError message={addMember.error ? addMember.error.message : null} />
+              </ThemedView>
+            </>
+          }
+        />
+      </ThemedView>
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  container: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+  },
+  content: {
+    flex: 1,
+    maxWidth: MaxContentWidth,
+    paddingHorizontal: Spacing.four,
+  },
+  list: {
+    gap: Spacing.two,
+    paddingBottom: Spacing.six,
+  },
+  sectionLabel: {
+    paddingTop: Spacing.four,
+    paddingBottom: Spacing.one,
+  },
+  balanceCard: {
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+    gap: Spacing.two,
+    marginBottom: Spacing.three,
+  },
+  balanceRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  positive: {
+    color: '#2f9e44',
+  },
+  negative: {
+    color: '#e5484d',
+  },
+  expenseRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: Spacing.three,
+    borderRadius: Spacing.three,
+  },
+  expenseInfo: {
+    gap: Spacing.half,
+    flexShrink: 1,
+  },
+  membersList: {
+    gap: Spacing.two,
+  },
+  memberRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: Spacing.three,
+    borderRadius: Spacing.three,
+  },
+  addMember: {
+    gap: Spacing.two,
+    paddingTop: Spacing.three,
+  },
+});
