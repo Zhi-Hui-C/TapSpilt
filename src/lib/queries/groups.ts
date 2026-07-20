@@ -60,6 +60,34 @@ export function useCreateGroup() {
   });
 }
 
+/**
+ * Remove a member from a group. Fails (by design) when the member is part of
+ * any expense or settlement — the database's foreign keys protect history.
+ */
+export function useRemoveMember(groupId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (memberId: string) => {
+      const { error } = await supabase.from('members').delete().eq('id', memberId);
+      if (error) {
+        // 23503 = foreign key violation: the member has financial history
+        if (error.code === '23503') {
+          throw new Error(
+            'This member is part of recorded expenses. Settle up and delete their expenses first.'
+          );
+        }
+        throw error;
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['group', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+      queryClient.invalidateQueries({ queryKey: ['balances', groupId] });
+    },
+  });
+}
+
 /** Add a phantom member (a seat with no linked account) to a group. */
 export function useAddMember(groupId: string) {
   const queryClient = useQueryClient();

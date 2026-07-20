@@ -1,15 +1,16 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet } from 'react-native';
 
 import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/auth-context';
+import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
 import { useBalances, useExpenses } from '@/lib/queries/expenses';
-import { useAddMember, useGroup } from '@/lib/queries/groups';
+import { useAddMember, useGroup, useRemoveMember } from '@/lib/queries/groups';
 
 export default function GroupScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -19,7 +20,20 @@ export default function GroupScreen() {
   const { data: expenses } = useExpenses(id);
   const { data: balances } = useBalances(id);
   const addMember = useAddMember(id!);
+  const removeMember = useRemoveMember(id!);
   const [newMemberName, setNewMemberName] = useState('');
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  async function handleRemoveMember(memberId: string, name: string) {
+    setRemoveError(null);
+    const ok = await confirmAsync('Remove member', `Remove ${name} from this group?`);
+    if (!ok) return;
+    try {
+      await removeMember.mutateAsync(memberId);
+    } catch (e) {
+      setRemoveError(e instanceof Error ? e.message : 'Could not remove member');
+    }
+  }
 
   async function handleAddMember() {
     const name = newMemberName.trim();
@@ -122,16 +136,34 @@ export default function GroupScreen() {
                 {group.members.map((m) => (
                   <ThemedView key={m.id} type="backgroundElement" style={styles.memberRow}>
                     <ThemedText>{m.display_name}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {m.linked_user_id === session?.user.id
-                        ? 'you'
-                        : m.linked_user_id
-                          ? ''
-                          : 'no account yet'}
-                    </ThemedText>
+                    <ThemedView type="backgroundElement" style={styles.memberRowRight}>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {m.linked_user_id === session?.user.id
+                          ? 'you'
+                          : m.linked_user_id
+                            ? ''
+                            : 'no account yet'}
+                      </ThemedText>
+                      {m.linked_user_id !== session?.user.id && (
+                        <Pressable
+                          onPress={() => handleRemoveMember(m.id, m.display_name)}
+                          hitSlop={Spacing.two}
+                          accessibilityLabel={`Remove ${m.display_name}`}>
+                          {({ pressed }) => (
+                            <ThemedText
+                              type="smallBold"
+                              themeColor="textSecondary"
+                              style={pressed && styles.removePressed}>
+                              ✕
+                            </ThemedText>
+                          )}
+                        </Pressable>
+                      )}
+                    </ThemedView>
                   </ThemedView>
                 ))}
               </ThemedView>
+              <FormError message={removeError} />
               <ThemedView style={styles.addMember}>
                 <ThemedTextInput
                   placeholder="Add member by name"
@@ -214,6 +246,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: Spacing.three,
     borderRadius: Spacing.three,
+  },
+  memberRowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  removePressed: {
+    opacity: 0.5,
   },
   addMember: {
     gap: Spacing.two,
