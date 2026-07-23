@@ -56,15 +56,16 @@ export default function HomeScreen() {
               </ThemedView>
             </ThemedView>
 
+            <PrimaryButton title="Add expense" onPress={() => router.push('/quick-add')} />
+
             {dashboard.rows.length === 0 ? (
               <ThemedView style={styles.empty}>
                 <ThemedText type="subtitle" style={styles.center}>
                   🎉
                 </ThemedText>
                 <ThemedText themeColor="textSecondary" style={styles.center}>
-                  All settled up. Add an expense from one of your groups to get started.
+                  All settled up. Add an expense with anyone — no group setup needed.
                 </ThemedText>
-                <PrimaryButton title="Go to groups" onPress={() => router.push('/groups')} />
               </ThemedView>
             ) : (
               <FlatList

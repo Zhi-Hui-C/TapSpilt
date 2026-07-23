@@ -29,6 +29,8 @@ function RootNavigator() {
         <Stack.Protected guard={!session}>
           <Stack.Screen name="(auth)" />
         </Stack.Protected>
+        {/* reachable signed-in or not: stores the token and routes through auth */}
+        <Stack.Screen name="join/[token]" options={{ headerShown: true, title: 'Join group' }} />
       </Stack>
     </>
   );

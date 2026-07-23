@@ -11,6 +11,8 @@ import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
 import { useBalances, useExpenses } from '@/lib/queries/expenses';
 import { useAddMember, useGroup, useRemoveMember } from '@/lib/queries/groups';
+import { useCreateInvite } from '@/lib/queries/invites';
+import { shareLink } from '@/lib/share';
 
 export default function GroupScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -21,8 +23,21 @@ export default function GroupScreen() {
   const { data: balances } = useBalances(id);
   const addMember = useAddMember(id!);
   const removeMember = useRemoveMember(id!);
+  const createInvite = useCreateInvite(id!);
   const [newMemberName, setNewMemberName] = useState('');
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [inviteMessage, setInviteMessage] = useState<string | null>(null);
+
+  async function handleInvite(memberId?: string) {
+    setInviteMessage(null);
+    try {
+      const url = await createInvite.mutateAsync({ memberId });
+      const result = await shareLink(url, `Join "${group?.name}" on BillSplitter`);
+      setInviteMessage(result);
+    } catch (e) {
+      setInviteMessage(e instanceof Error ? e.message : 'Could not create invite');
+    }
+  }
 
   async function handleRemoveMember(memberId: string, name: string) {
     setRemoveError(null);
@@ -153,12 +168,16 @@ export default function GroupScreen() {
                   <ThemedView key={m.id} type="backgroundElement" style={styles.memberRow}>
                     <ThemedText>{m.display_name}</ThemedText>
                     <ThemedView type="backgroundElement" style={styles.memberRowRight}>
+                      {!m.linked_user_id && (
+                        <Pressable
+                          onPress={() => handleInvite(m.id)}
+                          hitSlop={Spacing.two}
+                          accessibilityLabel={`Invite ${m.display_name}`}>
+                          <ThemedText type="linkPrimary">invite</ThemedText>
+                        </Pressable>
+                      )}
                       <ThemedText type="small" themeColor="textSecondary">
-                        {m.linked_user_id === session?.user.id
-                          ? 'you'
-                          : m.linked_user_id
-                            ? ''
-                            : 'no account yet'}
+                        {m.linked_user_id === session?.user.id ? 'you' : ''}
                       </ThemedText>
                       {m.linked_user_id !== session?.user.id && (
                         <Pressable
@@ -194,6 +213,17 @@ export default function GroupScreen() {
                   onPress={handleAddMember}
                 />
                 <FormError message={addMember.error ? addMember.error.message : null} />
+                <PrimaryButton
+                  title="Share invite link"
+                  loading={createInvite.isPending}
+                  onPress={() => handleInvite()}
+                  style={styles.inviteButton}
+                />
+                {inviteMessage && (
+                  <ThemedText type="small" themeColor="textSecondary" style={styles.inviteMessage}>
+                    {inviteMessage}
+                  </ThemedText>
+                )}
               </ThemedView>
             </>
           }
@@ -285,5 +315,11 @@ const styles = StyleSheet.create({
   addMember: {
     gap: Spacing.two,
     paddingTop: Spacing.three,
+  },
+  inviteButton: {
+    backgroundColor: '#6741d9',
+  },
+  inviteMessage: {
+    textAlign: 'center',
   },
 });

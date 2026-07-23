@@ -492,6 +492,7 @@ export type Database = {
       }
     }
     Functions: {
+      claim_invite: { Args: { p_token: string }; Returns: string }
       create_expense: {
         Args: {
           p_amount_cents: number
@@ -520,6 +521,15 @@ export type Database = {
         Returns: string
       }
       delete_expense: { Args: { p_expense_id: string }; Returns: undefined }
+      get_invite_preview: {
+        Args: { p_token: string }
+        Returns: {
+          group_emoji: string
+          group_name: string
+          inviter_name: string
+          seat_name: string
+        }[]
+      }
       is_group_member: { Args: { gid: string }; Returns: boolean }
       shares_group_with: { Args: { other_user: string }; Returns: boolean }
       update_expense: {
