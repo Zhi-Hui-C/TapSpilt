@@ -495,6 +495,18 @@ export type Database = {
         }
         Returns: string
       }
+      create_settlement: {
+        Args: {
+          p_amount_cents: number
+          p_currency: string
+          p_from_member: string
+          p_group_id: string
+          p_method?: string
+          p_note?: string
+          p_to_member: string
+        }
+        Returns: string
+      }
       delete_expense: { Args: { p_expense_id: string }; Returns: undefined }
       is_group_member: { Args: { gid: string }; Returns: boolean }
       shares_group_with: { Args: { other_user: string }; Returns: boolean }

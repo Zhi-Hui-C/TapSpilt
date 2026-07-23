@@ -101,10 +101,18 @@ export default function GroupScreen() {
                 </>
               )}
 
-              <PrimaryButton
-                title="Add expense"
-                onPress={() => router.push(`/group/${group.id}/add-expense`)}
-              />
+              <ThemedView style={styles.actionRow}>
+                <PrimaryButton
+                  title="Add expense"
+                  onPress={() => router.push(`/group/${group.id}/add-expense`)}
+                  style={styles.actionButton}
+                />
+                <PrimaryButton
+                  title="Settle up"
+                  onPress={() => router.push(`/group/${group.id}/settle`)}
+                  style={[styles.actionButton, styles.settleButton]}
+                />
+              </ThemedView>
 
               <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
                 EXPENSES
@@ -217,6 +225,17 @@ const styles = StyleSheet.create({
   sectionLabel: {
     paddingTop: Spacing.four,
     paddingBottom: Spacing.one,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  actionButton: {
+    flex: 1,
+    alignSelf: 'auto',
+  },
+  settleButton: {
+    backgroundColor: '#2f9e44',
   },
   balanceCard: {
     borderRadius: Spacing.three,
