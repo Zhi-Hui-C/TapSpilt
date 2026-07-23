@@ -26,7 +26,9 @@ export function useGroup(groupId: string | undefined) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('groups')
-        .select('*, members(id, display_name, linked_user_id, role, joined_at)')
+        .select(
+          '*, members(id, display_name, linked_user_id, role, joined_at, profile:profiles(venmo_username, paypal_username, cashapp_cashtag))'
+        )
         .eq('id', groupId!)
         .single();
       if (error) throw error;
@@ -83,7 +85,7 @@ export function useRemoveMember(groupId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['group', groupId] });
       queryClient.invalidateQueries({ queryKey: ['groups'] });
-      queryClient.invalidateQueries({ queryKey: ['balances', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['balances'] });
     },
   });
 }

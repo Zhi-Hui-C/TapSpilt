@@ -206,6 +206,7 @@ export type Database = {
           default_currency: string
           emoji: string | null
           id: string
+          is_hidden: boolean
           name: string
         }
         Insert: {
@@ -214,6 +215,7 @@ export type Database = {
           default_currency?: string
           emoji?: string | null
           id?: string
+          is_hidden?: boolean
           name: string
         }
         Update: {
@@ -222,6 +224,7 @@ export type Database = {
           default_currency?: string
           emoji?: string | null
           id?: string
+          is_hidden?: boolean
           name?: string
         }
         Relationships: [
@@ -344,24 +347,33 @@ export type Database = {
       profiles: {
         Row: {
           avatar_url: string | null
+          cashapp_cashtag: string | null
           created_at: string
           default_currency: string
           display_name: string
           id: string
+          paypal_username: string | null
+          venmo_username: string | null
         }
         Insert: {
           avatar_url?: string | null
+          cashapp_cashtag?: string | null
           created_at?: string
           default_currency?: string
           display_name: string
           id: string
+          paypal_username?: string | null
+          venmo_username?: string | null
         }
         Update: {
           avatar_url?: string | null
+          cashapp_cashtag?: string | null
           created_at?: string
           default_currency?: string
           display_name?: string
           id?: string
+          paypal_username?: string | null
+          venmo_username?: string | null
         }
         Relationships: []
       }

@@ -56,6 +56,18 @@ export function useBalances(groupId: string | undefined) {
   });
 }
 
+/** Balances across every group I belong to (for the dashboard). */
+export function useAllBalances() {
+  return useQuery({
+    queryKey: ['balances', 'all'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('member_balances').select('*');
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 /**
  * Create an expense through the create_expense RPC — the expense and its
  * splits are inserted in ONE transaction, so the database's balance check
@@ -88,7 +100,7 @@ export function useCreateExpense(groupId: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses', groupId] });
-      queryClient.invalidateQueries({ queryKey: ['balances', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['balances'] });
       queryClient.invalidateQueries({ queryKey: ['activity', groupId] });
     },
   });
@@ -122,7 +134,7 @@ export function useUpdateExpense(groupId: string, expenseId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expense', expenseId] });
       queryClient.invalidateQueries({ queryKey: ['expenses', groupId] });
-      queryClient.invalidateQueries({ queryKey: ['balances', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['balances'] });
       queryClient.invalidateQueries({ queryKey: ['activity', groupId] });
     },
   });
@@ -139,7 +151,7 @@ export function useDeleteExpense(groupId: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses', groupId] });
-      queryClient.invalidateQueries({ queryKey: ['balances', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['balances'] });
       queryClient.invalidateQueries({ queryKey: ['activity', groupId] });
     },
   });

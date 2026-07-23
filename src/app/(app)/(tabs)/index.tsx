@@ -1,75 +1,93 @@
-import { Link, useRouter } from 'expo-router';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useMemo } from 'react';
+import { ActivityIndicator, FlatList, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { useSession } from '@/lib/auth-context';
+import { computeDashboard } from '@/lib/dashboard';
+import { formatCents } from '@/lib/money';
+import { useAllBalances } from '@/lib/queries/expenses';
 import { useGroups } from '@/lib/queries/groups';
 
-export default function GroupsScreen() {
+export default function HomeScreen() {
   const router = useRouter();
-  const { data: groups, isLoading, error } = useGroups();
+  const { session } = useSession();
+  const { data: groups, isLoading: groupsLoading } = useGroups();
+  const { data: balances, isLoading: balancesLoading } = useAllBalances();
+
+  const dashboard = useMemo(() => {
+    if (!session || !groups || !balances) return null;
+    return computeDashboard(session.user.id, groups, balances);
+  }, [session, groups, balances]);
+
+  const isLoading = groupsLoading || balancesLoading;
 
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.header}>
-          <ThemedText type="subtitle">Groups</ThemedText>
-          <Link href="/new-group">
-            <ThemedText type="linkPrimary">+ New group</ThemedText>
-          </Link>
-        </ThemedView>
+        <ThemedText type="subtitle" style={styles.heading}>
+          Home
+        </ThemedText>
 
-        {isLoading && <ActivityIndicator style={styles.centerFill} />}
+        {isLoading && <ActivityIndicator />}
 
-        {error && (
-          <ThemedText themeColor="textSecondary" style={styles.centerFill}>
-            Couldn&apos;t load groups.
-          </ThemedText>
-        )}
+        {dashboard && (
+          <>
+            <ThemedView type="backgroundElement" style={styles.summaryCard}>
+              <ThemedView type="backgroundElement" style={styles.summaryCol}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  You are owed
+                </ThemedText>
+                <ThemedText type="subtitle" style={styles.positive}>
+                  {formatCents(dashboard.owedToMeCents, dashboard.currency)}
+                </ThemedText>
+              </ThemedView>
+              <ThemedView type="backgroundElement" style={styles.summaryCol}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  You owe
+                </ThemedText>
+                <ThemedText type="subtitle" style={styles.negative}>
+                  {formatCents(dashboard.iOweCents, dashboard.currency)}
+                </ThemedText>
+              </ThemedView>
+            </ThemedView>
 
-        {groups && groups.length === 0 && (
-          <ThemedView style={styles.empty}>
-            <ThemedText type="subtitle" style={styles.emptyText}>
-              🧾
-            </ThemedText>
-            <ThemedText themeColor="textSecondary" style={styles.emptyText}>
-              No groups yet. Create one for your apartment, trip, or friend circle.
-            </ThemedText>
-            <PrimaryButton
-              title="Create your first group"
-              onPress={() => router.push('/new-group')}
-            />
-          </ThemedView>
-        )}
-
-        {groups && groups.length > 0 && (
-          <FlatList
-            data={groups}
-            keyExtractor={(g) => g.id}
-            contentContainerStyle={styles.list}
-            renderItem={({ item }) => (
-              <Pressable onPress={() => router.push(`/group/${item.id}`)}>
-                {({ pressed }) => (
-                  <ThemedView
-                    type={pressed ? 'backgroundSelected' : 'backgroundElement'}
-                    style={styles.groupCard}>
-                    <ThemedText type="subtitle">{item.emoji ?? '💸'}</ThemedText>
-                    <ThemedView
-                      type={pressed ? 'backgroundSelected' : 'backgroundElement'}
-                      style={styles.groupInfo}>
+            {dashboard.rows.length === 0 ? (
+              <ThemedView style={styles.empty}>
+                <ThemedText type="subtitle" style={styles.center}>
+                  🎉
+                </ThemedText>
+                <ThemedText themeColor="textSecondary" style={styles.center}>
+                  All settled up. Add an expense from one of your groups to get started.
+                </ThemedText>
+                <PrimaryButton title="Go to groups" onPress={() => router.push('/groups')} />
+              </ThemedView>
+            ) : (
+              <FlatList
+                data={dashboard.rows}
+                keyExtractor={(r) => r.key}
+                contentContainerStyle={styles.list}
+                renderItem={({ item }) => (
+                  <ThemedView type="backgroundElement" style={styles.personRow}>
+                    <ThemedView type="backgroundElement" style={styles.personInfo}>
                       <ThemedText>{item.name}</ThemedText>
                       <ThemedText type="small" themeColor="textSecondary">
-                        {item.members.length} {item.members.length === 1 ? 'member' : 'members'}
+                        {item.groupNames.join(' · ')}
                       </ThemedText>
                     </ThemedView>
+                    <ThemedText style={item.netCents > 0 ? styles.positive : styles.negative}>
+                      {item.netCents > 0 ? 'owes you ' : 'you owe '}
+                      {formatCents(Math.abs(item.netCents), dashboard.currency)}
+                    </ThemedText>
                   </ThemedView>
                 )}
-              </Pressable>
+              />
             )}
-          />
+          </>
         )}
       </SafeAreaView>
     </ThemedView>
@@ -85,20 +103,32 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     maxWidth: MaxContentWidth,
+    width: '100%',
     paddingHorizontal: Spacing.four,
     paddingBottom: BottomTabInset,
-    alignSelf: 'stretch',
-    width: '100%',
+    gap: Spacing.three,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: Spacing.three,
+  heading: {
+    paddingTop: Spacing.three,
   },
-  centerFill: {
-    marginTop: Spacing.six,
+  center: {
     textAlign: 'center',
+  },
+  summaryCard: {
+    flexDirection: 'row',
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+  },
+  summaryCol: {
+    flex: 1,
+    gap: Spacing.one,
+    alignItems: 'center',
+  },
+  positive: {
+    color: '#2f9e44',
+  },
+  negative: {
+    color: '#e5484d',
   },
   empty: {
     flex: 1,
@@ -107,20 +137,18 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     paddingBottom: Spacing.six,
   },
-  emptyText: {
-    textAlign: 'center',
-  },
   list: {
     gap: Spacing.two,
   },
-  groupCard: {
+  personRow: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: Spacing.three,
     padding: Spacing.three,
     borderRadius: Spacing.three,
   },
-  groupInfo: {
+  personInfo: {
     gap: Spacing.half,
+    flexShrink: 1,
   },
 });

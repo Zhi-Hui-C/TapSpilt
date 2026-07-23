@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
@@ -8,6 +8,8 @@ import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents, parseAmountToCents } from '@/lib/money';
+import { useSession } from '@/lib/auth-context';
+import { buildPaymentLinks } from '@/lib/payments';
 import { useBalances } from '@/lib/queries/expenses';
 import { useGroup } from '@/lib/queries/groups';
 import { useCreateSettlement, useSettlements } from '@/lib/queries/settlements';
@@ -15,6 +17,7 @@ import { simplifyDebts } from '@/lib/simplify';
 
 export default function SettleScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { session } = useSession();
   const { data: group } = useGroup(id);
   const { data: balances } = useBalances(id);
   const { data: settlements } = useSettlements(id);
@@ -82,20 +85,51 @@ export default function SettleScreen() {
             🎉 Everyone is settled up — nothing owed.
           </ThemedText>
         )}
-        {suggestions.map((s, idx) => (
-          <ThemedView key={idx} type="backgroundElement" style={styles.suggestionRow}>
-            <ThemedText style={styles.suggestionText}>
-              {memberName(s.fromMemberId)} → {memberName(s.toMemberId)}
-            </ThemedText>
-            <ThemedText>{formatCents(s.amountCents, group.default_currency)}</ThemedText>
-            <PrimaryButton
-              title="Record"
-              loading={createSettlement.isPending}
-              onPress={() => record(s.fromMemberId, s.toMemberId, s.amountCents)}
-              style={styles.recordButton}
-            />
-          </ThemedView>
-        ))}
+        {suggestions.map((s, idx) => {
+          const myMemberId = group.members.find((m) => m.linked_user_id === session?.user.id)?.id;
+          const iAmPayer = s.fromMemberId === myMemberId;
+          const receiver = group.members.find((m) => m.id === s.toMemberId);
+          const payLinks = iAmPayer
+            ? buildPaymentLinks(
+                receiver?.profile ?? null,
+                s.amountCents,
+                `BillSplitter: ${group.name}`
+              )
+            : [];
+          return (
+            <ThemedView key={idx} type="backgroundElement" style={styles.suggestionCard}>
+              <ThemedView type="backgroundElement" style={styles.suggestionRow}>
+                <ThemedText style={styles.suggestionText}>
+                  {memberName(s.fromMemberId)} → {memberName(s.toMemberId)}
+                </ThemedText>
+                <ThemedText>{formatCents(s.amountCents, group.default_currency)}</ThemedText>
+                <PrimaryButton
+                  title="Record"
+                  loading={createSettlement.isPending}
+                  onPress={() => record(s.fromMemberId, s.toMemberId, s.amountCents)}
+                  style={styles.recordButton}
+                />
+              </ThemedView>
+              {payLinks.length > 0 && (
+                <ThemedView type="backgroundElement" style={styles.payRow}>
+                  {payLinks.map((link) => (
+                    <Pressable
+                      key={link.label}
+                      onPress={async () => {
+                        await Linking.openURL(link.url);
+                        // After they come back from the payment app, offer to record it.
+                        await record(s.fromMemberId, s.toMemberId, s.amountCents);
+                      }}>
+                      <ThemedView type="backgroundSelected" style={styles.payChip}>
+                        <ThemedText type="small">Pay with {link.label}</ThemedText>
+                      </ThemedView>
+                    </Pressable>
+                  ))}
+                </ThemedView>
+              )}
+            </ThemedView>
+          );
+        })}
 
         <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
           RECORD A CUSTOM PAYMENT
@@ -209,12 +243,25 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.four,
     gap: Spacing.two,
   },
+  suggestionCard: {
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
   suggestionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
-    padding: Spacing.three,
-    borderRadius: Spacing.three,
+  },
+  payRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+  },
+  payChip: {
+    paddingVertical: Spacing.one,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Spacing.four,
   },
   suggestionText: {
     flex: 1,
