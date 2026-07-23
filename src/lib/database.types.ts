@@ -495,8 +495,24 @@ export type Database = {
         }
         Returns: string
       }
+      delete_expense: { Args: { p_expense_id: string }; Returns: undefined }
       is_group_member: { Args: { gid: string }; Returns: boolean }
       shares_group_with: { Args: { other_user: string }; Returns: boolean }
+      update_expense: {
+        Args: {
+          p_amount_cents: number
+          p_category?: string
+          p_currency: string
+          p_description: string
+          p_expense_date?: string
+          p_expense_id: string
+          p_fx_rate?: number
+          p_notes?: string
+          p_paid_by: string
+          p_splits: Json
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

@@ -1,0 +1,64 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ActivityIndicator, StyleSheet } from 'react-native';
+
+import { ExpenseForm } from '@/components/expense-form';
+import { ThemedView } from '@/components/themed-view';
+import { useSession } from '@/lib/auth-context';
+import { useExpense, useUpdateExpense } from '@/lib/queries/expenses';
+import { useGroup } from '@/lib/queries/groups';
+
+export default function EditExpenseScreen() {
+  const { id, expenseId } = useLocalSearchParams<{ id: string; expenseId: string }>();
+  const router = useRouter();
+  const { session } = useSession();
+  const { data: group } = useGroup(id);
+  const { data: expense } = useExpense(expenseId);
+  const updateExpense = useUpdateExpense(id!, expenseId!);
+
+  if (!group || !expense) {
+    return (
+      <ThemedView style={styles.loading}>
+        <ActivityIndicator />
+      </ThemedView>
+    );
+  }
+
+  // Prefill with the stored splits as exact amounts — an honest representation
+  // of what's saved, whatever mode originally produced it.
+  const exactAmounts = Object.fromEntries(
+    expense.expense_splits.map((s) => [s.member_id, (s.amount_cents / 100).toFixed(2)])
+  );
+
+  return (
+    <ExpenseForm
+      members={group.members.map((m) => ({
+        id: m.id,
+        display_name: m.display_name,
+        isSelf: m.linked_user_id === session?.user.id,
+      }))}
+      currency={expense.currency}
+      initial={{
+        description: expense.description,
+        amountText: (expense.amount_cents / 100).toFixed(2),
+        paidBy: expense.paid_by,
+        exactAmounts,
+      }}
+      submitLabel="Save changes"
+      pending={updateExpense.isPending}
+      onSubmit={async (values) => {
+        await updateExpense.mutateAsync({
+          ...values,
+          currency: expense.currency,
+        });
+        router.back();
+      }}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+});

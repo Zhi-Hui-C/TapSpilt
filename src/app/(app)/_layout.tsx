@@ -10,6 +10,11 @@ export default function AppLayout() {
         name="group/[id]/add-expense"
         options={{ title: 'Add expense', presentation: 'modal' }}
       />
+      <Stack.Screen name="group/[id]/expense/[expenseId]/index" options={{ title: 'Expense' }} />
+      <Stack.Screen
+        name="group/[id]/expense/[expenseId]/edit"
+        options={{ title: 'Edit expense', presentation: 'modal' }}
+      />
     </Stack>
   );
 }

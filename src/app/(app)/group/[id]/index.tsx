@@ -117,15 +117,23 @@ export default function GroupScreen() {
             </>
           }
           renderItem={({ item }) => (
-            <ThemedView type="backgroundElement" style={styles.expenseRow}>
-              <ThemedView type="backgroundElement" style={styles.expenseInfo}>
-                <ThemedText>{item.description}</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {memberName(item.paid_by)} paid · {item.expense_date}
-                </ThemedText>
-              </ThemedView>
-              <ThemedText>{formatCents(item.amount_cents, item.currency)}</ThemedText>
-            </ThemedView>
+            <Pressable onPress={() => router.push(`/group/${group.id}/expense/${item.id}`)}>
+              {({ pressed }) => (
+                <ThemedView
+                  type={pressed ? 'backgroundSelected' : 'backgroundElement'}
+                  style={styles.expenseRow}>
+                  <ThemedView
+                    type={pressed ? 'backgroundSelected' : 'backgroundElement'}
+                    style={styles.expenseInfo}>
+                    <ThemedText>{item.description}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {memberName(item.paid_by)} paid · {item.expense_date}
+                    </ThemedText>
+                  </ThemedView>
+                  <ThemedText>{formatCents(item.amount_cents, item.currency)}</ThemedText>
+                </ThemedView>
+              )}
+            </Pressable>
           )}
           ListFooterComponent={
             <>
