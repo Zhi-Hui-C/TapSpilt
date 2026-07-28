@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
@@ -38,9 +38,19 @@ type Props = {
   submitLabel: string;
   pending: boolean;
   onSubmit: (values: ExpenseFormValues) => Promise<void>;
+  /** Optional content rendered above the form fields (e.g. a receipt scanner). */
+  topSlot?: ReactNode;
 };
 
-export function ExpenseForm({ members, currency, initial, submitLabel, pending, onSubmit }: Props) {
+export function ExpenseForm({
+  members,
+  currency,
+  initial,
+  submitLabel,
+  pending,
+  onSubmit,
+  topSlot,
+}: Props) {
   const [description, setDescription] = useState(initial?.description ?? '');
   const [amountText, setAmountText] = useState(initial?.amountText ?? '');
   const [paidBy, setPaidBy] = useState<string | null>(initial?.paidBy ?? null);
@@ -103,6 +113,7 @@ export function ExpenseForm({ members, currency, initial, submitLabel, pending, 
   return (
     <ThemedView style={styles.container}>
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+        {topSlot}
         <ThemedTextInput
           placeholder="Description (e.g. Dinner at Luigi's)"
           value={description}

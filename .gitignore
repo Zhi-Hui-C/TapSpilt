@@ -42,3 +42,6 @@ example
 /ios
 /android
 .env
+
+# supabase edge function local secrets
+supabase/functions/.env
