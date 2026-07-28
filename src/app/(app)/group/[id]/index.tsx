@@ -10,7 +10,7 @@ import { useSession } from '@/lib/auth-context';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
 import { useBalances, useExpenses } from '@/lib/queries/expenses';
-import { useAddMember, useGroup, useRemoveMember } from '@/lib/queries/groups';
+import { useAddMember, useAddSeats, useGroup, useRemoveMember } from '@/lib/queries/groups';
 import { useCreateInvite } from '@/lib/queries/invites';
 import { shareLink } from '@/lib/share';
 
@@ -22,6 +22,7 @@ export default function GroupScreen() {
   const { data: expenses } = useExpenses(id);
   const { data: balances } = useBalances(id);
   const addMember = useAddMember(id!);
+  const addSeats = useAddSeats(id!);
   const removeMember = useRemoveMember(id!);
   const createInvite = useCreateInvite(id!);
   const [newMemberName, setNewMemberName] = useState('');
@@ -200,19 +201,27 @@ export default function GroupScreen() {
               </ThemedView>
               <FormError message={removeError} />
               <ThemedView style={styles.addMember}>
-                <ThemedTextInput
-                  placeholder="Add member by name"
-                  value={newMemberName}
-                  onChangeText={setNewMemberName}
-                  onSubmitEditing={handleAddMember}
-                />
-                <PrimaryButton
-                  title="Add member"
-                  loading={addMember.isPending}
-                  disabled={!newMemberName.trim()}
-                  onPress={handleAddMember}
-                />
-                <FormError message={addMember.error ? addMember.error.message : null} />
+                {/* Fast path: add empty seats now, let people name themselves on join */}
+                <ThemedText type="small" themeColor="textSecondary">
+                  Add people to split with — no names needed. They&apos;ll name themselves from the
+                  invite link.
+                </ThemedText>
+                <ThemedView style={styles.seatButtons}>
+                  {[1, 2, 3].map((n) => (
+                    <Pressable key={n} onPress={() => addSeats.mutate(n)} disabled={addSeats.isPending}>
+                      {({ pressed }) => (
+                        <ThemedView
+                          type={pressed ? 'backgroundSelected' : 'backgroundElement'}
+                          style={styles.seatButton}>
+                          <ThemedText type="small">+{n} seat{n === 1 ? '' : 's'}</ThemedText>
+                        </ThemedView>
+                      )}
+                    </Pressable>
+                  ))}
+                  {addSeats.isPending && <ActivityIndicator />}
+                </ThemedView>
+                <FormError message={addSeats.error ? addSeats.error.message : null} />
+
                 <PrimaryButton
                   title="Share invite link"
                   loading={createInvite.isPending}
@@ -224,6 +233,24 @@ export default function GroupScreen() {
                     {inviteMessage}
                   </ThemedText>
                 )}
+
+                {/* Secondary: name someone yourself */}
+                <ThemedText type="small" themeColor="textSecondary" style={styles.orNameLabel}>
+                  Or add someone by name:
+                </ThemedText>
+                <ThemedTextInput
+                  placeholder="Name (optional)"
+                  value={newMemberName}
+                  onChangeText={setNewMemberName}
+                  onSubmitEditing={handleAddMember}
+                />
+                <PrimaryButton
+                  title="Add named member"
+                  loading={addMember.isPending}
+                  disabled={!newMemberName.trim()}
+                  onPress={handleAddMember}
+                />
+                <FormError message={addMember.error ? addMember.error.message : null} />
               </ThemedView>
             </>
           }
@@ -314,6 +341,20 @@ const styles = StyleSheet.create({
   },
   addMember: {
     gap: Spacing.two,
+    paddingTop: Spacing.three,
+  },
+  seatButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flexWrap: 'wrap',
+  },
+  seatButton: {
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Spacing.four,
+  },
+  orNameLabel: {
     paddingTop: Spacing.three,
   },
   inviteButton: {

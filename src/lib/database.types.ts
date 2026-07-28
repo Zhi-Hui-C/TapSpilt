@@ -307,6 +307,7 @@ export type Database = {
           display_name: string
           group_id: string
           id: string
+          is_placeholder: boolean
           joined_at: string
           linked_user_id: string | null
           role: string
@@ -315,6 +316,7 @@ export type Database = {
           display_name: string
           group_id: string
           id?: string
+          is_placeholder?: boolean
           joined_at?: string
           linked_user_id?: string | null
           role?: string
@@ -323,6 +325,7 @@ export type Database = {
           display_name?: string
           group_id?: string
           id?: string
+          is_placeholder?: boolean
           joined_at?: string
           linked_user_id?: string | null
           role?: string
@@ -492,7 +495,14 @@ export type Database = {
       }
     }
     Functions: {
-      claim_invite: { Args: { p_token: string }; Returns: string }
+      add_seats: {
+        Args: { p_count: number; p_group_id: string }
+        Returns: undefined
+      }
+      claim_invite: {
+        Args: { p_display_name?: string; p_token: string }
+        Returns: string
+      }
       create_expense: {
         Args: {
           p_amount_cents: number

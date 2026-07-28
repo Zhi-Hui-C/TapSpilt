@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet } from 'react-native';
 
-import { FormError, PrimaryButton } from '@/components/form';
+import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
@@ -19,6 +19,7 @@ export default function JoinScreen() {
   const preview = useInvitePreview(token);
   const claim = useClaimInvite();
   const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState('');
 
   // Not signed in: stash the token, send them through auth; (app) layout
   // brings them back here once a session exists.
@@ -31,7 +32,7 @@ export default function JoinScreen() {
   async function handleAccept() {
     setError(null);
     try {
-      const groupId = await claim.mutateAsync(token!);
+      const groupId = await claim.mutateAsync({ token: token!, displayName: name });
       router.replace(`/group/${groupId}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not join the group');
@@ -68,8 +69,22 @@ export default function JoinScreen() {
               {preview.data?.inviter_name} invited you
               {preview.data?.seat_name ? ` to take over "${preview.data.seat_name}"` : ''}.
             </ThemedText>
+            <ThemedTextInput
+              placeholder="Your name (how the group sees you)"
+              autoComplete="name"
+              value={name}
+              onChangeText={setName}
+            />
             <FormError message={error} />
-            <PrimaryButton title="Join group" loading={claim.isPending} onPress={handleAccept} />
+            <PrimaryButton
+              title="Join group"
+              loading={claim.isPending}
+              disabled={!name.trim()}
+              onPress={handleAccept}
+            />
+            <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
+              You&apos;ll take one of the open seats in this group.
+            </ThemedText>
           </>
         )}
       </ThemedView>

@@ -55,8 +55,11 @@ export function useClaimInvite() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (token: string) => {
-      const { data, error } = await supabase.rpc('claim_invite', { p_token: token });
+    mutationFn: async ({ token, displayName }: { token: string; displayName?: string }) => {
+      const { data, error } = await supabase.rpc('claim_invite', {
+        p_token: token,
+        p_display_name: displayName?.trim() || undefined,
+      });
       if (error) throw error;
       return data; // group id
     },

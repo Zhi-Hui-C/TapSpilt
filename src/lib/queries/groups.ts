@@ -138,6 +138,25 @@ export function useRemoveMember(groupId: string) {
   });
 }
 
+/** Quickly add N unnamed placeholder seats ("Guest 1", "Guest 2", …). */
+export function useAddSeats(groupId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (count: number) => {
+      const { error } = await supabase.rpc('add_seats', {
+        p_group_id: groupId,
+        p_count: count,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['group', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+    },
+  });
+}
+
 /** Add a phantom member (a seat with no linked account) to a group. */
 export function useAddMember(groupId: string) {
   const queryClient = useQueryClient();
