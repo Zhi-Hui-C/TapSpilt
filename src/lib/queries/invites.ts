@@ -51,14 +51,37 @@ export function useInvitePreview(token: string | undefined) {
   });
 }
 
+/** Open (unclaimed) seats for an invite, with what each currently owes. */
+export function useInviteSeats(token: string | undefined) {
+  return useQuery({
+    queryKey: ['invite-seats', token],
+    enabled: !!token,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_invite_seats', { p_token: token! });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+}
+
 export function useClaimInvite() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ token, displayName }: { token: string; displayName?: string }) => {
+    mutationFn: async ({
+      token,
+      displayName,
+      memberId,
+    }: {
+      token: string;
+      displayName?: string;
+      memberId?: string;
+    }) => {
       const { data, error } = await supabase.rpc('claim_invite', {
         p_token: token,
         p_display_name: displayName?.trim() || undefined,
+        p_member_id: memberId ?? undefined,
       });
       if (error) throw error;
       return data; // group id

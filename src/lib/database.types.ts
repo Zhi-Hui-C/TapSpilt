@@ -500,7 +500,7 @@ export type Database = {
         Returns: undefined
       }
       claim_invite: {
-        Args: { p_display_name?: string; p_token: string }
+        Args: { p_display_name?: string; p_member_id?: string; p_token: string }
         Returns: string
       }
       create_expense: {
@@ -534,10 +534,20 @@ export type Database = {
       get_invite_preview: {
         Args: { p_token: string }
         Returns: {
+          group_currency: string
           group_emoji: string
           group_name: string
           inviter_name: string
           seat_name: string
+        }[]
+      }
+      get_invite_seats: {
+        Args: { p_token: string }
+        Returns: {
+          balance_cents: number
+          display_name: string
+          is_placeholder: boolean
+          member_id: string
         }[]
       }
       is_group_member: { Args: { gid: string }; Returns: boolean }
