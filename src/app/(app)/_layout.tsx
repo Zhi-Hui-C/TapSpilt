@@ -1,22 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Stack, useRouter } from 'expo-router';
-import { useEffect } from 'react';
-
-import { PENDING_INVITE_KEY } from '@/app/join/[token]';
+import { Stack } from 'expo-router';
 
 export default function AppLayout() {
-  const router = useRouter();
-
-  // If the user hit an invite link before signing in, finish the join now.
-  useEffect(() => {
-    AsyncStorage.getItem(PENDING_INVITE_KEY).then((token) => {
-      if (token) {
-        AsyncStorage.removeItem(PENDING_INVITE_KEY);
-        router.push(`/join/${token}`);
-      }
-    });
-  }, [router]);
-
   return (
     <Stack>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />

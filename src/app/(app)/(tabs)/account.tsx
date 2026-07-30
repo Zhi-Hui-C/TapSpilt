@@ -20,6 +20,29 @@ export default function AccountScreen() {
   const [cashapp, setCashapp] = useState('');
   const [saved, setSaved] = useState(false);
 
+  const isGuest = session?.user.is_anonymous ?? false;
+  const [upgradeEmail, setUpgradeEmail] = useState('');
+  const [upgradePassword, setUpgradePassword] = useState('');
+  const [upgradeError, setUpgradeError] = useState<string | null>(null);
+  const [upgradeDone, setUpgradeDone] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
+
+  async function handleUpgrade() {
+    setUpgradeError(null);
+    setUpgrading(true);
+    // Converts the anonymous account to a permanent one, keeping all history.
+    const { error } = await supabase.auth.updateUser({
+      email: upgradeEmail.trim(),
+      password: upgradePassword,
+    });
+    setUpgrading(false);
+    if (error) {
+      setUpgradeError(error.message);
+      return;
+    }
+    setUpgradeDone(true);
+  }
+
   // Prefill once the profile loads.
   useEffect(() => {
     if (profile) {
@@ -44,7 +67,51 @@ export default function AccountScreen() {
       <SafeAreaView style={styles.safeArea}>
         <ScrollView contentContainerStyle={styles.content}>
           <ThemedText type="subtitle">Account</ThemedText>
-          <ThemedText themeColor="textSecondary">{session?.user.email}</ThemedText>
+          <ThemedText themeColor="textSecondary">
+            {isGuest ? 'Guest — no login yet' : session?.user.email}
+          </ThemedText>
+
+          {isGuest && (
+            <>
+              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+                CREATE A LOGIN
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                You&apos;re in as a guest on this device. Add an email + password to keep your
+                groups and access them anywhere.
+              </ThemedText>
+              {upgradeDone ? (
+                <ThemedText type="small" themeColor="textSecondary">
+                  ✓ Login created. If asked, confirm via the email we sent.
+                </ThemedText>
+              ) : (
+                <>
+                  <ThemedTextInput
+                    placeholder="Email"
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    autoComplete="email"
+                    value={upgradeEmail}
+                    onChangeText={setUpgradeEmail}
+                  />
+                  <ThemedTextInput
+                    placeholder="Password (min 6 characters)"
+                    secureTextEntry
+                    autoComplete="new-password"
+                    value={upgradePassword}
+                    onChangeText={setUpgradePassword}
+                  />
+                  <FormError message={upgradeError} />
+                  <PrimaryButton
+                    title="Create login"
+                    loading={upgrading}
+                    disabled={!upgradeEmail.trim() || upgradePassword.length < 6}
+                    onPress={handleUpgrade}
+                  />
+                </>
+              )}
+            </>
+          )}
 
           <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
             PAYMENT HANDLES

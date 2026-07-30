@@ -1,6 +1,5 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
@@ -10,8 +9,7 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/auth-context';
 import { formatCents } from '@/lib/money';
 import { useClaimInvite, useInvitePreview, useInviteSeats } from '@/lib/queries/invites';
-
-export const PENDING_INVITE_KEY = 'pendingInviteToken';
+import { supabase } from '@/lib/supabase';
 
 const NEW_SEAT = '__new__';
 
@@ -24,16 +22,9 @@ export default function JoinScreen() {
   const claim = useClaimInvite();
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const [joining, setJoining] = useState(false);
   // which seat is "me": a member id, or NEW_SEAT for "someone new"
   const [choice, setChoice] = useState<string | null>(null);
-
-  // Not signed in: stash the token, send them through auth; (app) layout
-  // brings them back here once a session exists.
-  useEffect(() => {
-    if (!isLoading && !session && token) {
-      AsyncStorage.setItem(PENDING_INVITE_KEY, token).then(() => router.replace('/sign-in'));
-    }
-  }, [isLoading, session, token, router]);
 
   // A seat-specific invite (offering one named seat) skips the picker.
   const isSeatInvite = !!preview.data?.seat_name;
@@ -42,16 +33,33 @@ export default function JoinScreen() {
 
   async function handleAccept() {
     setError(null);
+    setJoining(true);
     try {
+      // Guests join without an account: create an anonymous session on the fly.
+      // They get a real auth.uid (so RLS works) and can add a login later.
+      if (!session) {
+        const { error: anonError } = await supabase.auth.signInAnonymously({
+          options: { data: { display_name: name.trim() } },
+        });
+        if (anonError) {
+          throw new Error(
+            anonError.message.includes('disabled')
+              ? 'Guest joining is not enabled yet. (Enable Anonymous sign-ins in Supabase.)'
+              : anonError.message
+          );
+        }
+      }
       const memberId = !isSeatInvite && choice && choice !== NEW_SEAT ? choice : undefined;
       const groupId = await claim.mutateAsync({ token: token!, displayName: name, memberId });
       router.replace(`/group/${groupId}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not join the group');
+    } finally {
+      setJoining(false);
     }
   }
 
-  if (isLoading || !session || preview.isLoading) {
+  if (isLoading || preview.isLoading) {
     return (
       <ThemedView style={styles.loading}>
         <ActivityIndicator />
@@ -144,10 +152,15 @@ export default function JoinScreen() {
         <FormError message={error} />
         <PrimaryButton
           title="Join group"
-          loading={claim.isPending}
+          loading={joining || claim.isPending}
           disabled={!canJoin}
           onPress={handleAccept}
         />
+        {!session && (
+          <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
+            No account needed — join as a guest now, add a login later to keep your history.
+          </ThemedText>
+        )}
       </ScrollView>
     </ThemedView>
   );
