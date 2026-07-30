@@ -28,6 +28,8 @@ export type DashboardRow = {
   /** positive = they owe me; negative = I owe them */
   netCents: number;
   groupNames: string[];
+  /** ids of the groups this balance spans (for navigation) */
+  groupIds: string[];
 };
 
 export type Dashboard = {
@@ -80,12 +82,14 @@ export function computeDashboard(
       if (existing) {
         existing.netCents += direction * t.amountCents;
         if (!existing.groupNames.includes(group.name)) existing.groupNames.push(group.name);
+        if (!existing.groupIds.includes(group.id)) existing.groupIds.push(group.id);
       } else {
         rowsByKey.set(key, {
           key,
           name: seat.display_name,
           netCents: direction * t.amountCents,
           groupNames: [group.name],
+          groupIds: [group.id],
         });
       }
     }

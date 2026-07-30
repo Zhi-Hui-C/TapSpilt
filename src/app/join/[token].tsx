@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
@@ -30,6 +30,13 @@ export default function JoinScreen() {
   const isSeatInvite = !!preview.data?.seat_name;
   const currency = preview.data?.group_currency ?? 'USD';
   const openSeats = seats.data ?? [];
+
+  // Prefill the name field with the offered seat's name for a quicker accept.
+  useEffect(() => {
+    if (preview.data?.seat_name) {
+      setName((current) => current || preview.data!.seat_name!);
+    }
+  }, [preview.data?.seat_name]);
 
   async function handleAccept() {
     setError(null);

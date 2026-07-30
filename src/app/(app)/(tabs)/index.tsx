@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/form';
@@ -56,7 +56,18 @@ export default function HomeScreen() {
               </ThemedView>
             </ThemedView>
 
-            <PrimaryButton title="Add expense" onPress={() => router.push('/quick-add')} />
+            <ThemedView style={styles.actionRow}>
+              <PrimaryButton
+                title="Add expense"
+                onPress={() => router.push('/quick-add')}
+                style={styles.actionButton}
+              />
+              <PrimaryButton
+                title="New group"
+                onPress={() => router.push('/new-group')}
+                style={[styles.actionButton, styles.newGroupButton]}
+              />
+            </ThemedView>
 
             {dashboard.rows.length === 0 ? (
               <ThemedView style={styles.empty}>
@@ -73,18 +84,26 @@ export default function HomeScreen() {
                 keyExtractor={(r) => r.key}
                 contentContainerStyle={styles.list}
                 renderItem={({ item }) => (
-                  <ThemedView type="backgroundElement" style={styles.personRow}>
-                    <ThemedView type="backgroundElement" style={styles.personInfo}>
-                      <ThemedText>{item.name}</ThemedText>
-                      <ThemedText type="small" themeColor="textSecondary">
-                        {item.groupNames.join(' · ')}
-                      </ThemedText>
-                    </ThemedView>
-                    <ThemedText style={item.netCents > 0 ? styles.positive : styles.negative}>
-                      {item.netCents > 0 ? 'owes you ' : 'you owe '}
-                      {formatCents(Math.abs(item.netCents), dashboard.currency)}
-                    </ThemedText>
-                  </ThemedView>
+                  <Pressable onPress={() => router.push(`/group/${item.groupIds[0]}`)}>
+                    {({ pressed }) => (
+                      <ThemedView
+                        type={pressed ? 'backgroundSelected' : 'backgroundElement'}
+                        style={styles.personRow}>
+                        <ThemedView
+                          type={pressed ? 'backgroundSelected' : 'backgroundElement'}
+                          style={styles.personInfo}>
+                          <ThemedText>{item.name}</ThemedText>
+                          <ThemedText type="small" themeColor="textSecondary">
+                            {item.groupNames.join(' · ')}
+                          </ThemedText>
+                        </ThemedView>
+                        <ThemedText style={item.netCents > 0 ? styles.positive : styles.negative}>
+                          {item.netCents > 0 ? 'owes you ' : 'you owe '}
+                          {formatCents(Math.abs(item.netCents), dashboard.currency)}
+                        </ThemedText>
+                      </ThemedView>
+                    )}
+                  </Pressable>
                 )}
               />
             )}
@@ -114,6 +133,17 @@ const styles = StyleSheet.create({
   },
   center: {
     textAlign: 'center',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  actionButton: {
+    flex: 1,
+    alignSelf: 'auto',
+  },
+  newGroupButton: {
+    backgroundColor: '#6741d9',
   },
   summaryCard: {
     flexDirection: 'row',
