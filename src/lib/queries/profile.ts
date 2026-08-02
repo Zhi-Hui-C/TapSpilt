@@ -20,6 +20,38 @@ export function useMyProfile() {
   });
 }
 
+/**
+ * Change my display name — updates my profile AND every group seat linked to me,
+ * so the new name shows everywhere.
+ */
+export function useUpdateDisplayName() {
+  const { session } = useSession();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (name: string) => {
+      const uid = session!.user.id;
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .update({ display_name: name })
+        .eq('id', uid);
+      if (profileError) throw profileError;
+
+      const { error: memberError } = await supabase
+        .from('members')
+        .update({ display_name: name })
+        .eq('linked_user_id', uid);
+      if (memberError) throw memberError;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['group'] });
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+      queryClient.invalidateQueries({ queryKey: ['balances'] });
+    },
+  });
+}
+
 export function useUpdateMyProfile() {
   const { session } = useSession();
   const queryClient = useQueryClient();

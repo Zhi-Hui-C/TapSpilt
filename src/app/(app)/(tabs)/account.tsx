@@ -7,18 +7,49 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useSession } from '@/lib/auth-context';
-import { useMyProfile, useUpdateMyProfile } from '@/lib/queries/profile';
+import { useMyProfile, useUpdateDisplayName, useUpdateMyProfile } from '@/lib/queries/profile';
 import { supabase } from '@/lib/supabase';
 
 export default function AccountScreen() {
   const { session } = useSession();
   const { data: profile } = useMyProfile();
   const updateProfile = useUpdateMyProfile();
+  const updateName = useUpdateDisplayName();
 
   const [venmo, setVenmo] = useState('');
   const [paypal, setPaypal] = useState('');
   const [cashapp, setCashapp] = useState('');
   const [saved, setSaved] = useState(false);
+
+  // Display name
+  const [name, setName] = useState('');
+  const [nameSaved, setNameSaved] = useState(false);
+
+  // Password change
+  const [newPassword, setNewPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordSaved, setPasswordSaved] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+
+  async function handleSaveName() {
+    setNameSaved(false);
+    await updateName.mutateAsync(name.trim());
+    setNameSaved(true);
+  }
+
+  async function handleChangePassword() {
+    setPasswordError(null);
+    setPasswordSaved(false);
+    setChangingPassword(true);
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    setChangingPassword(false);
+    if (error) {
+      setPasswordError(error.message);
+      return;
+    }
+    setNewPassword('');
+    setPasswordSaved(true);
+  }
 
   const isGuest = session?.user.is_anonymous ?? false;
   const [upgradeEmail, setUpgradeEmail] = useState('');
@@ -46,6 +77,7 @@ export default function AccountScreen() {
   // Prefill once the profile loads.
   useEffect(() => {
     if (profile) {
+      setName(profile.display_name ?? '');
       setVenmo(profile.venmo_username ?? '');
       setPaypal(profile.paypal_username ?? '');
       setCashapp(profile.cashapp_cashtag ?? '');
@@ -110,6 +142,43 @@ export default function AccountScreen() {
                   />
                 </>
               )}
+            </>
+          )}
+
+          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+            YOUR NAME
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            How you appear in every group you&apos;re in.
+          </ThemedText>
+          <ThemedTextInput placeholder="Display name" value={name} onChangeText={setName} />
+          <FormError message={updateName.error ? updateName.error.message : null} />
+          <PrimaryButton
+            title={nameSaved ? 'Saved ✓' : 'Save name'}
+            loading={updateName.isPending}
+            disabled={!name.trim() || name.trim() === profile?.display_name}
+            onPress={handleSaveName}
+          />
+
+          {!isGuest && (
+            <>
+              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+                CHANGE PASSWORD
+              </ThemedText>
+              <ThemedTextInput
+                placeholder="New password (min 6 characters)"
+                secureTextEntry
+                autoComplete="new-password"
+                value={newPassword}
+                onChangeText={setNewPassword}
+              />
+              <FormError message={passwordError} />
+              <PrimaryButton
+                title={passwordSaved ? 'Password updated ✓' : 'Update password'}
+                loading={changingPassword}
+                disabled={newPassword.length < 6}
+                onPress={handleChangePassword}
+              />
             </>
           )}
 
