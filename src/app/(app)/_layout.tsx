@@ -6,6 +6,10 @@ export default function AppLayout() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="new-group" options={{ title: 'New group', presentation: 'modal' }} />
       <Stack.Screen
+        name="change-password"
+        options={{ title: 'Change password', presentation: 'modal' }}
+      />
+      <Stack.Screen
         name="quick-add"
         options={{ title: 'Add expense', presentation: 'modal' }}
       />

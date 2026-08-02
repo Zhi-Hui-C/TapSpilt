@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +12,7 @@ import { useMyProfile, useUpdateDisplayName, useUpdateMyProfile } from '@/lib/qu
 import { supabase } from '@/lib/supabase';
 
 export default function AccountScreen() {
+  const router = useRouter();
   const { session } = useSession();
   const { data: profile } = useMyProfile();
   const updateProfile = useUpdateMyProfile();
@@ -25,30 +27,10 @@ export default function AccountScreen() {
   const [name, setName] = useState('');
   const [nameSaved, setNameSaved] = useState(false);
 
-  // Password change
-  const [newPassword, setNewPassword] = useState('');
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [passwordSaved, setPasswordSaved] = useState(false);
-  const [changingPassword, setChangingPassword] = useState(false);
-
   async function handleSaveName() {
     setNameSaved(false);
     await updateName.mutateAsync(name.trim());
     setNameSaved(true);
-  }
-
-  async function handleChangePassword() {
-    setPasswordError(null);
-    setPasswordSaved(false);
-    setChangingPassword(true);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setChangingPassword(false);
-    if (error) {
-      setPasswordError(error.message);
-      return;
-    }
-    setNewPassword('');
-    setPasswordSaved(true);
   }
 
   const isGuest = session?.user.is_anonymous ?? false;
@@ -163,21 +145,11 @@ export default function AccountScreen() {
           {!isGuest && (
             <>
               <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
-                CHANGE PASSWORD
+                SECURITY
               </ThemedText>
-              <ThemedTextInput
-                placeholder="New password (min 6 characters)"
-                secureTextEntry
-                autoComplete="new-password"
-                value={newPassword}
-                onChangeText={setNewPassword}
-              />
-              <FormError message={passwordError} />
               <PrimaryButton
-                title={passwordSaved ? 'Password updated ✓' : 'Update password'}
-                loading={changingPassword}
-                disabled={newPassword.length < 6}
-                onPress={handleChangePassword}
+                title="Change password"
+                onPress={() => router.push('/change-password')}
               />
             </>
           )}
