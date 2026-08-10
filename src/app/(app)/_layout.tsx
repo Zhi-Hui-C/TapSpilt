@@ -17,8 +17,6 @@ export default function AppLayout() {
         name="itemized-bill"
         options={{ title: 'Split by item', presentation: 'modal' }}
       />
-      <Stack.Screen name="groups" options={{ title: '' }} />
-      <Stack.Screen name="activity" options={{ title: '' }} />
       <Stack.Screen name="group/[id]/index" options={{ title: '' }} />
       <Stack.Screen
         name="group/[id]/add-expense"
