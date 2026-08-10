@@ -9,9 +9,11 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Avatar } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
+import { StatusPill } from '@/components/ui/status-pill';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth-context';
+import { billStatus, groupSettled, shareState } from '@/lib/bill-status';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
 import { useBalances, useExpenses } from '@/lib/queries/expenses';
@@ -92,6 +94,7 @@ export default function GroupScreen() {
   const memberName = (memberId: string | null) =>
     group.members.find((m) => m.id === memberId)?.display_name ?? '?';
   const hasExpenses = (expenses?.length ?? 0) > 0;
+  const groupIsSettled = hasExpenses && groupSettled(Object.values(balancesByMember));
   const addExpense = () => router.push(`/group/${group.id}/add-expense`);
 
   return (
@@ -120,15 +123,23 @@ export default function GroupScreen() {
                 removeError={removeError}
               />
 
-              {hasExpenses && (
-                <View style={styles.actionRow}>
-                  <PrimaryButton
-                    title="Settle up"
-                    onPress={() => router.push(`/group/${group.id}/settle`)}
-                    style={[styles.actionButton, { backgroundColor: theme.positive }]}
-                  />
-                </View>
-              )}
+              {hasExpenses &&
+                (groupIsSettled ? (
+                  <Card style={styles.settledBanner}>
+                    <StatusPill label="All settled up 🎉" tone="settled" />
+                    <ThemedText type="small" themeColor="textSecondary">
+                      Nobody owes anyone right now.
+                    </ThemedText>
+                  </Card>
+                ) : (
+                  <View style={styles.actionRow}>
+                    <PrimaryButton
+                      title="Settle up"
+                      onPress={() => router.push(`/group/${group.id}/settle`)}
+                      style={[styles.actionButton, { backgroundColor: theme.positive }]}
+                    />
+                  </View>
+                ))}
 
               {hasExpenses && (
                 <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
@@ -189,6 +200,11 @@ export default function GroupScreen() {
             } else if (!iPaid && myShare > 0) {
               stake = { text: `you owe ${formatCents(myShare, item.currency)}`, color: theme.negative };
             }
+            const status = billStatus(
+              item.expense_splits.map((s) => ({ memberId: s.member_id, amountCents: s.amount_cents })),
+              item.paid_by,
+              balancesByMember
+            );
             return (
               <Card onPress={() => toggleExpanded(item.id)} style={styles.expenseRow}>
                 <View style={styles.expenseInner}>
@@ -203,11 +219,17 @@ export default function GroupScreen() {
                     <ThemedText type="smallBold">
                       {formatCents(item.amount_cents, item.currency)}
                     </ThemedText>
-                    {stake && (
+                    {status.allSettled ? (
+                      <StatusPill label="Settled" tone="settled" />
+                    ) : stake ? (
                       <ThemedText type="small" style={{ color: stake.color }}>
                         {stake.text}
                       </ThemedText>
-                    )}
+                    ) : status.settled > 0 ? (
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {status.settled}/{status.owers} settled
+                      </ThemedText>
+                    ) : null}
                   </View>
                   <ThemedText type="small" themeColor="textSecondary" style={styles.chevron}>
                     {isOpen ? '▴' : '▾'}
@@ -217,7 +239,11 @@ export default function GroupScreen() {
                 {isOpen && (
                   <View style={[styles.splitBox, { borderTopColor: theme.border }]}>
                     {item.expense_splits.map((s) => {
-                      const isPayer = s.member_id === item.paid_by;
+                      const state = shareState(
+                        { memberId: s.member_id, amountCents: s.amount_cents },
+                        item.paid_by,
+                        balancesByMember
+                      );
                       const isMe = myMemberId != null && s.member_id === myMemberId;
                       return (
                         <View key={s.member_id} style={styles.splitLine}>
@@ -225,8 +251,15 @@ export default function GroupScreen() {
                             {memberName(s.member_id)}
                             {isMe ? ' · you' : ''}
                           </ThemedText>
-                          <ThemedText type="small" themeColor="textSecondary">
-                            {isPayer ? 'paid' : `owes ${payerFirst}`}
+                          <ThemedText
+                            type="small"
+                            themeColor={state === 'settled' ? undefined : 'textSecondary'}
+                            style={state === 'settled' ? { color: theme.positive } : undefined}>
+                            {state === 'paid'
+                              ? 'paid'
+                              : state === 'settled'
+                                ? 'settled up ✓'
+                                : `owes ${payerFirst}`}
                           </ThemedText>
                           <ThemedText type="smallBold" style={styles.splitAmount}>
                             {formatCents(s.amount_cents, item.currency)}
@@ -294,6 +327,10 @@ const styles = StyleSheet.create({
   actionButton: {
     flex: 1,
     alignSelf: 'auto',
+  },
+  settledBanner: {
+    marginTop: Spacing.three,
+    gap: Spacing.two,
   },
   expenseRow: {
     paddingVertical: Spacing.two,

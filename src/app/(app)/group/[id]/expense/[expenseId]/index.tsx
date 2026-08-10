@@ -8,12 +8,14 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Avatar } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
+import { StatusPill } from '@/components/ui/status-pill';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { billStatus, shareState } from '@/lib/bill-status';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
 import type { ScannedReceipt } from '@/lib/receipt';
-import { useDeleteExpense, useExpense } from '@/lib/queries/expenses';
+import { useBalances, useDeleteExpense, useExpense } from '@/lib/queries/expenses';
 import { useGroup } from '@/lib/queries/groups';
 
 export default function ExpenseDetailScreen() {
@@ -22,6 +24,7 @@ export default function ExpenseDetailScreen() {
   const theme = useTheme();
   const { data: group } = useGroup(id);
   const { data: expense, isLoading } = useExpense(expenseId);
+  const { data: balances } = useBalances(id);
   const deleteExpense = useDeleteExpense(id!);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -52,6 +55,16 @@ export default function ExpenseDetailScreen() {
   const memberName = (memberId: string | null) =>
     group.members.find((m) => m.id === memberId)?.display_name ?? 'former member';
 
+  const balancesByMember: Record<string, number> = {};
+  for (const b of balances ?? []) {
+    if (b.member_id) balancesByMember[b.member_id] = b.balance_cents ?? 0;
+  }
+  const status = billStatus(
+    expense.expense_splits.map((s) => ({ memberId: s.member_id, amountCents: s.amount_cents })),
+    expense.paid_by,
+    balancesByMember
+  );
+
   return (
     <ThemedView style={styles.container}>
       <Stack.Screen options={{ title: expense.description }} />
@@ -62,22 +75,40 @@ export default function ExpenseDetailScreen() {
         <ThemedText themeColor="textSecondary" style={styles.meta}>
           {memberName(expense.paid_by)} paid · {expense.expense_date}
         </ThemedText>
+        {status.allSettled ? (
+          <View style={styles.headerPill}>
+            <StatusPill label="Settled up" tone="settled" />
+          </View>
+        ) : null}
 
         <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
           SPLIT
         </ThemedText>
         <Card style={styles.splitCard}>
-          {expense.expense_splits.map((s) => (
-            <View key={s.member_id} style={styles.splitRow}>
-              <Avatar name={memberName(s.member_id)} size={32} />
-              <ThemedText style={styles.splitName} numberOfLines={1}>
-                {memberName(s.member_id)}
-              </ThemedText>
-              <ThemedText type="smallBold">
-                {formatCents(s.amount_cents, expense.currency)}
-              </ThemedText>
-            </View>
-          ))}
+          {expense.expense_splits.map((s) => {
+            const state = shareState(
+              { memberId: s.member_id, amountCents: s.amount_cents },
+              expense.paid_by,
+              balancesByMember
+            );
+            return (
+              <View key={s.member_id} style={styles.splitRow}>
+                <Avatar name={memberName(s.member_id)} size={32} />
+                <View style={styles.splitInfo}>
+                  <ThemedText numberOfLines={1}>{memberName(s.member_id)}</ThemedText>
+                  <ThemedText
+                    type="small"
+                    themeColor={state === 'settled' ? undefined : 'textSecondary'}
+                    style={state === 'settled' ? { color: theme.positive } : undefined}>
+                    {state === 'paid' ? 'paid' : state === 'settled' ? 'settled up ✓' : 'still owes'}
+                  </ThemedText>
+                </View>
+                <ThemedText type="smallBold">
+                  {formatCents(s.amount_cents, expense.currency)}
+                </ThemedText>
+              </View>
+            );
+          })}
         </Card>
 
         {expense.receipt ? (
@@ -166,8 +197,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.three,
   },
-  splitName: {
+  splitInfo: {
     flex: 1,
+    gap: Spacing.half,
+  },
+  headerPill: {
+    alignItems: 'center',
+    paddingTop: Spacing.one,
   },
   notesCard: {
     marginTop: Spacing.two,
