@@ -1,11 +1,14 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 
 import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { Avatar } from '@/components/ui/avatar';
+import { Card } from '@/components/ui/card';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth-context';
 import { formatCents } from '@/lib/money';
 import { useClaimInvite, useInvitePreview, useInviteSeats } from '@/lib/queries/invites';
@@ -16,6 +19,7 @@ const NEW_SEAT = '__new__';
 export default function JoinScreen() {
   const { token } = useLocalSearchParams<{ token: string }>();
   const router = useRouter();
+  const theme = useTheme();
   const { session, isLoading } = useSession();
   const preview = useInvitePreview(token);
   const seats = useInviteSeats(token);
@@ -23,15 +27,12 @@ export default function JoinScreen() {
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [joining, setJoining] = useState(false);
-  // which seat is "me": a member id, or NEW_SEAT for "someone new"
   const [choice, setChoice] = useState<string | null>(null);
 
-  // A seat-specific invite (offering one named seat) skips the picker.
   const isSeatInvite = !!preview.data?.seat_name;
   const currency = preview.data?.group_currency ?? 'USD';
   const openSeats = seats.data ?? [];
 
-  // Prefill the name field with the offered seat's name for a quicker accept.
   useEffect(() => {
     if (preview.data?.seat_name) {
       setName((current) => current || preview.data!.seat_name!);
@@ -43,7 +44,6 @@ export default function JoinScreen() {
     setJoining(true);
     try {
       // Guests join without an account: create an anonymous session on the fly.
-      // They get a real auth.uid (so RLS works) and can add a login later.
       if (!session) {
         const { error: anonError } = await supabase.auth.signInAnonymously({
           options: { data: { display_name: name.trim() } },
@@ -69,7 +69,7 @@ export default function JoinScreen() {
   if (isLoading || preview.isLoading) {
     return (
       <ThemedView style={styles.loading}>
-        <ActivityIndicator />
+        <ActivityIndicator color={theme.accent} />
       </ThemedView>
     );
   }
@@ -77,10 +77,8 @@ export default function JoinScreen() {
   if (preview.error) {
     return (
       <ThemedView style={styles.container}>
-        <ThemedView style={styles.content}>
-          <ThemedText type="subtitle" style={styles.center}>
-            😕
-          </ThemedText>
+        <ThemedView style={styles.centerContent}>
+          <ThemedText style={styles.bigEmoji}>😕</ThemedText>
           <ThemedText themeColor="textSecondary" style={styles.center}>
             {preview.error.message}
           </ThemedText>
@@ -90,20 +88,29 @@ export default function JoinScreen() {
     );
   }
 
-  // Must pick a seat when the picker is shown (generic invite with open seats).
   const needsChoice = !isSeatInvite && openSeats.length > 0;
   const canJoin = !!name.trim() && (!needsChoice || choice !== null);
+
+  const seatStatus = (balanceCents: number) =>
+    balanceCents < 0
+      ? `owes ${formatCents(-balanceCents, currency)}`
+      : balanceCents > 0
+        ? `is owed ${formatCents(balanceCents, currency)}`
+        : 'no expenses yet';
 
   return (
     <ThemedView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <ThemedText type="subtitle" style={styles.center}>
-          {preview.data?.group_emoji ?? '💸'} {preview.data?.group_name}
-        </ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.center}>
-          {preview.data?.inviter_name} invited you
-          {isSeatInvite ? ` to take over "${preview.data?.seat_name}"` : ''}.
-        </ThemedText>
+        <View style={styles.hero}>
+          <Avatar emoji={preview.data?.group_emoji ?? '💸'} size={64} />
+          <ThemedText type="subtitle" style={styles.center}>
+            {preview.data?.group_name}
+          </ThemedText>
+          <ThemedText themeColor="textSecondary" style={styles.center}>
+            {preview.data?.inviter_name} invited you
+            {isSeatInvite ? ` to take over "${preview.data?.seat_name}"` : ''}.
+          </ThemedText>
+        </View>
 
         <ThemedTextInput
           placeholder="Your name (how the group sees you)"
@@ -114,45 +121,54 @@ export default function JoinScreen() {
 
         {needsChoice && (
           <>
-            <ThemedText type="smallBold" themeColor="textSecondary">
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.label}>
               WHICH ONE IS YOU?
             </ThemedText>
             {openSeats.map((seat) => {
               const selected = choice === seat.member_id;
-              const owes = (seat.balance_cents ?? 0) < 0;
-              const owed = (seat.balance_cents ?? 0) > 0;
               return (
-                <Pressable key={seat.member_id} onPress={() => setChoice(seat.member_id)}>
-                  <ThemedView
-                    type={selected ? 'backgroundSelected' : 'backgroundElement'}
-                    style={styles.seatRow}>
-                    <ThemedText>
-                      {selected ? '✓ ' : ''}
-                      {seat.display_name}
-                    </ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {owes
-                        ? `owes ${formatCents(-(seat.balance_cents ?? 0), currency)}`
-                        : owed
-                          ? `is owed ${formatCents(seat.balance_cents ?? 0, currency)}`
-                          : 'no expenses yet'}
-                    </ThemedText>
-                  </ThemedView>
-                </Pressable>
+                <Card
+                  key={seat.member_id}
+                  onPress={() => setChoice(seat.member_id)}
+                  style={StyleSheet.flatten([styles.seat, selected && { borderColor: theme.accent }])}>
+                  <View style={styles.seatInner}>
+                    <Avatar name={seat.display_name} size={36} />
+                    <View style={styles.seatInfo}>
+                      <ThemedText numberOfLines={1}>{seat.display_name}</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {seatStatus(seat.balance_cents ?? 0)}
+                      </ThemedText>
+                    </View>
+                    {selected && (
+                      <ThemedText type="smallBold" style={{ color: theme.accent }}>
+                        ✓
+                      </ThemedText>
+                    )}
+                  </View>
+                </Card>
               );
             })}
-            <Pressable onPress={() => setChoice(NEW_SEAT)}>
-              <ThemedView
-                type={choice === NEW_SEAT ? 'backgroundSelected' : 'backgroundElement'}
-                style={styles.seatRow}>
-                <ThemedText>
-                  {choice === NEW_SEAT ? '✓ ' : ''}I&apos;m someone new
-                </ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  not one of these
-                </ThemedText>
-              </ThemedView>
-            </Pressable>
+            <Card
+              onPress={() => setChoice(NEW_SEAT)}
+              style={StyleSheet.flatten([
+                styles.seat,
+                choice === NEW_SEAT && { borderColor: theme.accent },
+              ])}>
+              <View style={styles.seatInner}>
+                <Avatar name={name || 'New'} size={36} />
+                <View style={styles.seatInfo}>
+                  <ThemedText>I&apos;m someone new</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    not one of these
+                  </ThemedText>
+                </View>
+                {choice === NEW_SEAT && (
+                  <ThemedText type="smallBold" style={{ color: theme.accent }}>
+                    ✓
+                  </ThemedText>
+                )}
+              </View>
+            </Card>
           </>
         )}
 
@@ -193,14 +209,42 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.four,
     gap: Spacing.three,
   },
+  centerContent: {
+    flex: 1,
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.four,
+    gap: Spacing.three,
+  },
+  hero: {
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingBottom: Spacing.two,
+  },
   center: {
     textAlign: 'center',
   },
-  seatRow: {
+  bigEmoji: {
+    fontSize: 40,
+    textAlign: 'center',
+  },
+  label: {
+    letterSpacing: 1,
+    paddingTop: Spacing.one,
+  },
+  seat: {
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    borderWidth: 1,
+  },
+  seatInner: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    padding: Spacing.three,
-    borderRadius: Spacing.three,
+    gap: Spacing.three,
+  },
+  seatInfo: {
+    flex: 1,
+    gap: Spacing.half,
   },
 });

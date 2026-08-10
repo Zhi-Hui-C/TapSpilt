@@ -1,18 +1,22 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { Avatar } from '@/components/ui/avatar';
+import { Card } from '@/components/ui/card';
+import { BottomTabInset, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth-context';
 import { useMyProfile, useUpdateDisplayName, useUpdateMyProfile } from '@/lib/queries/profile';
 import { supabase } from '@/lib/supabase';
 
 export default function AccountScreen() {
   const router = useRouter();
+  const theme = useTheme();
   const { session } = useSession();
   const { data: profile } = useMyProfile();
   const updateProfile = useUpdateMyProfile();
@@ -23,7 +27,6 @@ export default function AccountScreen() {
   const [cashapp, setCashapp] = useState('');
   const [saved, setSaved] = useState(false);
 
-  // Display name
   const [name, setName] = useState('');
   const [nameSaved, setNameSaved] = useState(false);
 
@@ -56,7 +59,6 @@ export default function AccountScreen() {
     setUpgradeDone(true);
   }
 
-  // Prefill once the profile loads.
   useEffect(() => {
     if (profile) {
       setName(profile.display_name ?? '');
@@ -76,119 +78,142 @@ export default function AccountScreen() {
     setSaved(true);
   }
 
+  const avatarName = profile?.display_name || session?.user.email || 'You';
+
   return (
     <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.content}>
-          <ThemedText type="subtitle">Account</ThemedText>
-          <ThemedText themeColor="textSecondary">
-            {isGuest ? 'Guest — no login yet' : session?.user.email}
-          </ThemedText>
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.header}>
+            <Avatar name={avatarName} size={56} />
+            <View style={styles.headerText}>
+              <ThemedText type="subtitle">Me</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                {isGuest ? 'Guest — no login yet' : session?.user.email}
+              </ThemedText>
+            </View>
+          </View>
 
           {isGuest && (
             <>
-              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.label}>
                 CREATE A LOGIN
               </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                You&apos;re in as a guest on this device. Add an email + password to keep your
-                groups and access them anywhere.
-              </ThemedText>
-              {upgradeDone ? (
+              <Card style={styles.section}>
                 <ThemedText type="small" themeColor="textSecondary">
-                  ✓ Login created. If asked, confirm via the email we sent.
+                  You&apos;re in as a guest on this device. Add an email + password to keep your
+                  groups and access them anywhere.
                 </ThemedText>
-              ) : (
-                <>
-                  <ThemedTextInput
-                    placeholder="Email"
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    autoComplete="email"
-                    value={upgradeEmail}
-                    onChangeText={setUpgradeEmail}
-                  />
-                  <ThemedTextInput
-                    placeholder="Password (min 6 characters)"
-                    secureTextEntry
-                    autoComplete="new-password"
-                    value={upgradePassword}
-                    onChangeText={setUpgradePassword}
-                  />
-                  <FormError message={upgradeError} />
-                  <PrimaryButton
-                    title="Create login"
-                    loading={upgrading}
-                    disabled={!upgradeEmail.trim() || upgradePassword.length < 6}
-                    onPress={handleUpgrade}
-                  />
-                </>
-              )}
+                {upgradeDone ? (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    ✓ Login created. If asked, confirm via the email we sent.
+                  </ThemedText>
+                ) : (
+                  <>
+                    <ThemedTextInput
+                      placeholder="Email"
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                      autoComplete="email"
+                      value={upgradeEmail}
+                      onChangeText={setUpgradeEmail}
+                    />
+                    <ThemedTextInput
+                      placeholder="Password (min 6 characters)"
+                      secureTextEntry
+                      autoComplete="new-password"
+                      value={upgradePassword}
+                      onChangeText={setUpgradePassword}
+                    />
+                    <FormError message={upgradeError} />
+                    <PrimaryButton
+                      title="Create login"
+                      loading={upgrading}
+                      disabled={!upgradeEmail.trim() || upgradePassword.length < 6}
+                      onPress={handleUpgrade}
+                    />
+                  </>
+                )}
+              </Card>
             </>
           )}
 
-          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.label}>
             YOUR NAME
           </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            How you appear in every group you&apos;re in.
-          </ThemedText>
-          <ThemedTextInput placeholder="Display name" value={name} onChangeText={setName} />
-          <FormError message={updateName.error ? updateName.error.message : null} />
-          <PrimaryButton
-            title={nameSaved ? 'Saved ✓' : 'Save name'}
-            loading={updateName.isPending}
-            disabled={!name.trim() || name.trim() === profile?.display_name}
-            onPress={handleSaveName}
-          />
+          <Card style={styles.section}>
+            <ThemedText type="small" themeColor="textSecondary">
+              How you appear in every group you&apos;re in.
+            </ThemedText>
+            <ThemedTextInput placeholder="Display name" value={name} onChangeText={setName} />
+            <FormError message={updateName.error ? updateName.error.message : null} />
+            <PrimaryButton
+              title={nameSaved ? 'Saved ✓' : 'Save name'}
+              loading={updateName.isPending}
+              disabled={!name.trim() || name.trim() === profile?.display_name}
+              onPress={handleSaveName}
+            />
+          </Card>
 
           {!isGuest && (
             <>
-              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.label}>
                 SECURITY
               </ThemedText>
-              <PrimaryButton
-                title="Change password"
-                onPress={() => router.push('/change-password')}
-              />
+              <Card style={styles.section}>
+                <PrimaryButton
+                  title="Change password"
+                  onPress={() => router.push('/change-password')}
+                />
+              </Card>
             </>
           )}
 
-          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.label}>
             PAYMENT HANDLES
           </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Friends who owe you money will see one-tap pay buttons with these. Payments happen in
-            those apps — we only record them.
-          </ThemedText>
-          <ThemedTextInput
-            placeholder="Venmo username (without @)"
-            autoCapitalize="none"
-            value={venmo}
-            onChangeText={setVenmo}
-          />
-          <ThemedTextInput
-            placeholder="PayPal.Me username"
-            autoCapitalize="none"
-            value={paypal}
-            onChangeText={setPaypal}
-          />
-          <ThemedTextInput
-            placeholder="Cash App cashtag (without $)"
-            autoCapitalize="none"
-            value={cashapp}
-            onChangeText={setCashapp}
-          />
-          <FormError message={updateProfile.error ? updateProfile.error.message : null} />
-          <PrimaryButton
-            title={saved ? 'Saved ✓' : 'Save'}
-            loading={updateProfile.isPending}
-            onPress={handleSave}
-          />
+          <Card style={styles.section}>
+            <ThemedText type="small" themeColor="textSecondary">
+              Friends who owe you money will see one-tap pay buttons with these. Payments happen in
+              those apps — we only record them.
+            </ThemedText>
+            <ThemedTextInput
+              placeholder="Venmo username (without @)"
+              autoCapitalize="none"
+              value={venmo}
+              onChangeText={setVenmo}
+            />
+            <ThemedTextInput
+              placeholder="PayPal.Me username"
+              autoCapitalize="none"
+              value={paypal}
+              onChangeText={setPaypal}
+            />
+            <ThemedTextInput
+              placeholder="Cash App cashtag (without $)"
+              autoCapitalize="none"
+              value={cashapp}
+              onChangeText={setCashapp}
+            />
+            <FormError message={updateProfile.error ? updateProfile.error.message : null} />
+            <PrimaryButton
+              title={saved ? 'Saved ✓' : 'Save'}
+              loading={updateProfile.isPending}
+              onPress={handleSave}
+            />
+          </Card>
 
-          <ThemedView style={styles.signOut}>
-            <PrimaryButton title="Sign out" onPress={() => supabase.auth.signOut()} />
-          </ThemedView>
+          <Pressable
+            onPress={() => supabase.auth.signOut()}
+            style={({ pressed }) => [
+              styles.signOut,
+              { borderColor: theme.border },
+              pressed && styles.pressed,
+            ]}>
+            <ThemedText type="smallBold" style={{ color: theme.negative }}>
+              Sign out
+            </ThemedText>
+          </Pressable>
         </ScrollView>
       </SafeAreaView>
     </ThemedView>
@@ -207,17 +232,38 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   content: {
-    flexGrow: 1,
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
+    paddingBottom: BottomTabInset + Spacing.four,
     gap: Spacing.two,
   },
-  sectionLabel: {
-    paddingTop: Spacing.four,
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingBottom: Spacing.two,
+  },
+  headerText: {
+    flex: 1,
+    gap: Spacing.half,
+  },
+  label: {
+    letterSpacing: 1,
+    paddingTop: Spacing.three,
+  },
+  section: {
+    gap: Spacing.two,
   },
   signOut: {
-    marginTop: 'auto',
-    paddingTop: Spacing.five,
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 14,
+    marginTop: Spacing.five,
+  },
+  pressed: {
+    opacity: 0.6,
   },
 });

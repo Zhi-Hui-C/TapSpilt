@@ -1,12 +1,15 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, StyleSheet } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { FormError, PrimaryButton } from '@/components/form';
 import { ReceiptReview } from '@/components/receipt-review';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { Avatar } from '@/components/ui/avatar';
+import { Card } from '@/components/ui/card';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
 import type { ScannedReceipt } from '@/lib/receipt';
@@ -16,6 +19,7 @@ import { useGroup } from '@/lib/queries/groups';
 export default function ExpenseDetailScreen() {
   const { id, expenseId } = useLocalSearchParams<{ id: string; expenseId: string }>();
   const router = useRouter();
+  const theme = useTheme();
   const { data: group } = useGroup(id);
   const { data: expense, isLoading } = useExpense(expenseId);
   const deleteExpense = useDeleteExpense(id!);
@@ -30,7 +34,8 @@ export default function ExpenseDetailScreen() {
     if (!ok) return;
     try {
       await deleteExpense.mutateAsync(expenseId!);
-      router.back();
+      if (router.canGoBack()) router.back();
+      else router.replace(`/group/${id}`);
     } catch (e) {
       setDeleteError(e instanceof Error ? e.message : 'Could not delete');
     }
@@ -39,7 +44,7 @@ export default function ExpenseDetailScreen() {
   if (isLoading || !expense || !group) {
     return (
       <ThemedView style={styles.loading}>
-        <ActivityIndicator />
+        <ActivityIndicator color={theme.accent} />
       </ThemedView>
     );
   }
@@ -50,27 +55,30 @@ export default function ExpenseDetailScreen() {
   return (
     <ThemedView style={styles.container}>
       <Stack.Screen options={{ title: expense.description }} />
-      <ThemedView style={styles.content}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <ThemedText type="title" style={styles.amount}>
           {formatCents(expense.amount_cents, expense.currency)}
         </ThemedText>
         <ThemedText themeColor="textSecondary" style={styles.meta}>
-          Paid by {memberName(expense.paid_by)} · {expense.expense_date}
+          {memberName(expense.paid_by)} paid · {expense.expense_date}
         </ThemedText>
 
         <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
           SPLIT
         </ThemedText>
-        <ThemedView type="backgroundElement" style={styles.splitCard}>
+        <Card style={styles.splitCard}>
           {expense.expense_splits.map((s) => (
-            <ThemedView key={s.member_id} type="backgroundElement" style={styles.splitRow}>
-              <ThemedText>{memberName(s.member_id)}</ThemedText>
-              <ThemedText themeColor="textSecondary">
+            <View key={s.member_id} style={styles.splitRow}>
+              <Avatar name={memberName(s.member_id)} size={32} />
+              <ThemedText style={styles.splitName} numberOfLines={1}>
+                {memberName(s.member_id)}
+              </ThemedText>
+              <ThemedText type="smallBold">
                 {formatCents(s.amount_cents, expense.currency)}
               </ThemedText>
-            </ThemedView>
+            </View>
           ))}
-        </ThemedView>
+        </Card>
 
         {expense.receipt ? (
           <>
@@ -85,25 +93,33 @@ export default function ExpenseDetailScreen() {
         ) : null}
 
         {expense.notes ? (
-          <ThemedText themeColor="textSecondary" style={styles.notes}>
-            {expense.notes}
-          </ThemedText>
+          <Card style={styles.notesCard}>
+            <ThemedText type="small" themeColor="textSecondary">
+              {expense.notes}
+            </ThemedText>
+          </Card>
         ) : null}
 
-        <ThemedView style={styles.actions}>
+        <View style={styles.actions}>
           <PrimaryButton
             title="Edit"
             onPress={() => router.push(`/group/${id}/expense/${expenseId}/edit`)}
           />
-          <PrimaryButton
-            title="Delete"
-            loading={deleteExpense.isPending}
+          <Pressable
             onPress={handleDelete}
-            style={styles.deleteButton}
-          />
+            disabled={deleteExpense.isPending}
+            style={({ pressed }) => [
+              styles.deleteBtn,
+              { borderColor: theme.negative },
+              pressed && styles.pressed,
+            ]}>
+            <ThemedText type="smallBold" style={{ color: theme.negative }}>
+              {deleteExpense.isPending ? 'Deleting…' : 'Delete expense'}
+            </ThemedText>
+          </Pressable>
           <FormError message={deleteError} />
-        </ThemedView>
-      </ThemedView>
+        </View>
+      </ScrollView>
     </ThemedView>
   );
 }
@@ -118,11 +134,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
   },
-  content: {
+  scroll: {
     flex: 1,
+    width: '100%',
+  },
+  content: {
     maxWidth: MaxContentWidth,
+    width: '100%',
+    alignSelf: 'center',
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.four,
+    paddingBottom: Spacing.six,
     gap: Spacing.two,
   },
   amount: {
@@ -132,25 +154,37 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   sectionLabel: {
+    letterSpacing: 1,
     paddingTop: Spacing.four,
+    paddingBottom: Spacing.one,
   },
   splitCard: {
-    borderRadius: Spacing.three,
-    padding: Spacing.three,
-    gap: Spacing.two,
+    gap: Spacing.three,
   },
   splitRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: Spacing.three,
   },
-  notes: {
-    paddingTop: Spacing.two,
+  splitName: {
+    flex: 1,
+  },
+  notesCard: {
+    marginTop: Spacing.two,
   },
   actions: {
     paddingTop: Spacing.four,
     gap: Spacing.two,
   },
-  deleteButton: {
-    backgroundColor: '#e5484d',
+  deleteBtn: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    paddingVertical: 16,
+  },
+  pressed: {
+    opacity: 0.6,
   },
 });
