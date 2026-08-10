@@ -1,10 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { Avatar } from '@/components/ui/avatar';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { formatCents, parseAmountToCents } from '@/lib/money';
 import { splitByPercent, splitEqually, splitExact, type Split } from '@/lib/split';
 
@@ -51,6 +53,7 @@ export function ExpenseForm({
   onSubmit,
   topSlot,
 }: Props) {
+  const theme = useTheme();
   const [description, setDescription] = useState(initial?.description ?? '');
   const [amountText, setAmountText] = useState(initial?.amountText ?? '');
   const [paidBy, setPaidBy] = useState<string | null>(initial?.paidBy ?? null);
@@ -58,6 +61,7 @@ export function ExpenseForm({
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [exactText, setExactText] = useState<Record<string, string>>(initial?.exactAmounts ?? {});
   const [percentText, setPercentText] = useState<Record<string, string>>({});
+  const [showOptions, setShowOptions] = useState(!!initial?.exactAmounts);
   const [formError, setFormError] = useState<string | null>(null);
 
   const myMemberId = members.find((m) => m.isSelf)?.id ?? null;
@@ -110,139 +114,201 @@ export function ExpenseForm({
     }
   }
 
+  const payerMember = members.find((m) => m.id === payer);
+  const paidByLabel = payerMember?.isSelf
+    ? 'You paid'
+    : `${payerMember?.display_name ?? 'Someone'} paid`;
+  const includedCount = members.filter((m) => !excluded.has(m.id)).length;
+  const modeLabel =
+    mode === 'equal'
+      ? `split evenly${includedCount < members.length ? ` (${includedCount})` : ''}`
+      : mode === 'exact'
+        ? 'exact amounts'
+        : 'percentages';
+  const currencyPrefix = currency === 'USD' ? '$' : `${currency} `;
+
   return (
     <ThemedView style={styles.container}>
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
         {topSlot}
+
+        <View style={styles.amountRow}>
+          <Text style={[styles.currency, { color: theme.textSecondary }]}>{currencyPrefix}</Text>
+          <TextInput
+            value={amountText}
+            onChangeText={setAmountText}
+            placeholder="0.00"
+            placeholderTextColor={theme.textSecondary}
+            keyboardType="decimal-pad"
+            inputMode="decimal"
+            autoFocus={!initial}
+            style={[styles.amountInput, { color: theme.text }]}
+          />
+        </View>
+
         <ThemedTextInput
-          placeholder="Description (e.g. Dinner at Luigi's)"
+          placeholder="What's it for? (e.g. Dinner at Luigi's)"
           value={description}
           onChangeText={setDescription}
-          autoFocus={!initial}
-        />
-        <ThemedTextInput
-          placeholder={`Amount (${currency})`}
-          value={amountText}
-          onChangeText={setAmountText}
-          keyboardType="decimal-pad"
-          inputMode="decimal"
         />
 
-        <ThemedText type="smallBold" themeColor="textSecondary">
-          PAID BY
-        </ThemedText>
-        <ThemedView style={styles.chipRow}>
-          {members.map((m) => (
-            <Chip
-              key={m.id}
-              label={m.isSelf ? `${m.display_name} (you)` : m.display_name}
-              selected={payer === m.id}
-              onPress={() => setPaidBy(m.id)}
-            />
-          ))}
-        </ThemedView>
+        <Pressable onPress={() => setShowOptions((s) => !s)} style={styles.summaryRow}>
+          <ThemedText type="small" themeColor="textSecondary">
+            {paidByLabel} · {modeLabel}
+          </ThemedText>
+          <ThemedText type="small" style={{ color: theme.accent }}>
+            {showOptions ? 'Hide options ▴' : 'More options ▾'}
+          </ThemedText>
+        </Pressable>
 
-        <ThemedText type="smallBold" themeColor="textSecondary">
-          SPLIT
-        </ThemedText>
-        <ThemedView style={styles.chipRow}>
-          <Chip label="Equally" selected={mode === 'equal'} onPress={() => setMode('equal')} />
-          <Chip label="Exact amounts" selected={mode === 'exact'} onPress={() => setMode('exact')} />
-          <Chip
-            label="Percentages"
-            selected={mode === 'percent'}
-            onPress={() => setMode('percent')}
-          />
-        </ThemedView>
+        {showOptions && (
+          <View style={[styles.options, { borderTopColor: theme.border }]}>
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.label}>
+              PAID BY
+            </ThemedText>
+            <View style={styles.chips}>
+              {members.map((m) => (
+                <Pressable key={m.id} onPress={() => setPaidBy(m.id)}>
+                  <View
+                    style={[
+                      styles.memberChip,
+                      {
+                        borderColor: payer === m.id ? theme.accent : theme.border,
+                        backgroundColor:
+                          payer === m.id ? theme.backgroundSelected : theme.backgroundElement,
+                      },
+                    ]}>
+                    <Avatar name={m.display_name} size={22} />
+                    <ThemedText type="small">{m.isSelf ? 'You' : m.display_name}</ThemedText>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
 
-        {mode === 'equal' && (
-          <ThemedView style={styles.memberList}>
-            {members.map((m) => {
-              const included = !excluded.has(m.id);
-              const share = preview?.find((s) => s.memberId === m.id)?.amountCents;
-              return (
-                <Pressable
-                  key={m.id}
-                  onPress={() => {
-                    const next = new Set(excluded);
-                    if (included) next.add(m.id);
-                    else next.delete(m.id);
-                    setExcluded(next);
-                  }}>
-                  <ThemedView
-                    type={included ? 'backgroundSelected' : 'backgroundElement'}
-                    style={styles.splitRow}>
-                    <ThemedText themeColor={included ? 'text' : 'textSecondary'}>
-                      {included ? '✓ ' : '  '}
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.label}>
+              SPLIT
+            </ThemedText>
+            <View style={styles.chips}>
+              <ModeChip label="Evenly" active={mode === 'equal'} onPress={() => setMode('equal')} />
+              <ModeChip
+                label="Exact amounts"
+                active={mode === 'exact'}
+                onPress={() => setMode('exact')}
+              />
+              <ModeChip
+                label="Percentages"
+                active={mode === 'percent'}
+                onPress={() => setMode('percent')}
+              />
+            </View>
+
+            {mode === 'equal' && (
+              <View style={styles.memberList}>
+                {members.map((m) => {
+                  const included = !excluded.has(m.id);
+                  const share = preview?.find((s) => s.memberId === m.id)?.amountCents;
+                  return (
+                    <Pressable
+                      key={m.id}
+                      onPress={() => {
+                        const next = new Set(excluded);
+                        if (included) next.add(m.id);
+                        else next.delete(m.id);
+                        setExcluded(next);
+                      }}>
+                      <View style={styles.splitRow}>
+                        <View
+                          style={[
+                            styles.check,
+                            {
+                              borderColor: included ? theme.accent : theme.border,
+                              backgroundColor: included ? theme.accent : 'transparent',
+                            },
+                          ]}>
+                          {included && <Text style={styles.checkMark}>✓</Text>}
+                        </View>
+                        <Avatar name={m.display_name} size={28} />
+                        <ThemedText
+                          style={styles.splitName}
+                          themeColor={included ? 'text' : 'textSecondary'}
+                          numberOfLines={1}>
+                          {m.display_name}
+                        </ThemedText>
+                        <ThemedText type="small" themeColor="textSecondary">
+                          {included && share !== undefined ? formatCents(share, currency) : ''}
+                        </ThemedText>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+
+            {mode === 'exact' && (
+              <View style={styles.memberList}>
+                {members.map((m) => (
+                  <View key={m.id} style={styles.inputRow}>
+                    <Avatar name={m.display_name} size={28} />
+                    <ThemedText style={styles.inputRowLabel} numberOfLines={1}>
                       {m.display_name}
                     </ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {included && share !== undefined ? formatCents(share, currency) : ''}
-                    </ThemedText>
-                  </ThemedView>
-                </Pressable>
-              );
-            })}
-          </ThemedView>
-        )}
-
-        {mode === 'exact' && (
-          <ThemedView style={styles.memberList}>
-            {members.map((m) => (
-              <ThemedView key={m.id} style={styles.inputRow}>
-                <ThemedText style={styles.inputRowLabel}>{m.display_name}</ThemedText>
-                <ThemedTextInput
-                  placeholder="0.00"
-                  value={exactText[m.id] ?? ''}
-                  onChangeText={(t) => setExactText({ ...exactText, [m.id]: t })}
-                  keyboardType="decimal-pad"
-                  inputMode="decimal"
-                  style={styles.inputRowField}
-                />
-              </ThemedView>
-            ))}
-            {amountCents !== null && (
-              <ThemedText type="small" themeColor="textSecondary" style={styles.remaining}>
-                {(() => {
-                  const entered = members.reduce(
-                    (sum, m) => sum + (parseAmountToCents(exactText[m.id] || '0') ?? 0),
-                    0
-                  );
-                  const left = amountCents - entered;
-                  return left === 0
-                    ? '✓ adds up'
-                    : `${formatCents(Math.abs(left), currency)} ${left > 0 ? 'left to assign' : 'over'}`;
-                })()}
-              </ThemedText>
+                    <ThemedTextInput
+                      placeholder="0.00"
+                      value={exactText[m.id] ?? ''}
+                      onChangeText={(t) => setExactText({ ...exactText, [m.id]: t })}
+                      keyboardType="decimal-pad"
+                      inputMode="decimal"
+                      style={styles.inputRowField}
+                    />
+                  </View>
+                ))}
+                {amountCents !== null && (
+                  <ThemedText type="small" themeColor="textSecondary" style={styles.remaining}>
+                    {(() => {
+                      const entered = members.reduce(
+                        (sum, m) => sum + (parseAmountToCents(exactText[m.id] || '0') ?? 0),
+                        0
+                      );
+                      const left = amountCents - entered;
+                      return left === 0
+                        ? '✓ adds up'
+                        : `${formatCents(Math.abs(left), currency)} ${left > 0 ? 'left to assign' : 'over'}`;
+                    })()}
+                  </ThemedText>
+                )}
+              </View>
             )}
-          </ThemedView>
-        )}
 
-        {mode === 'percent' && (
-          <ThemedView style={styles.memberList}>
-            {members.map((m) => (
-              <ThemedView key={m.id} style={styles.inputRow}>
-                <ThemedText style={styles.inputRowLabel}>{m.display_name}</ThemedText>
-                <ThemedTextInput
-                  placeholder="0%"
-                  value={percentText[m.id] ?? ''}
-                  onChangeText={(t) => setPercentText({ ...percentText, [m.id]: t })}
-                  keyboardType="decimal-pad"
-                  inputMode="decimal"
-                  style={styles.inputRowField}
-                />
-              </ThemedView>
-            ))}
-            <ThemedText type="small" themeColor="textSecondary" style={styles.remaining}>
-              {(() => {
-                const total = members.reduce(
-                  (sum, m) => sum + (parseFloat(percentText[m.id] || '0') || 0),
-                  0
-                );
-                return total === 100 ? '✓ adds up to 100%' : `${total}% of 100%`;
-              })()}
-            </ThemedText>
-          </ThemedView>
+            {mode === 'percent' && (
+              <View style={styles.memberList}>
+                {members.map((m) => (
+                  <View key={m.id} style={styles.inputRow}>
+                    <Avatar name={m.display_name} size={28} />
+                    <ThemedText style={styles.inputRowLabel} numberOfLines={1}>
+                      {m.display_name}
+                    </ThemedText>
+                    <ThemedTextInput
+                      placeholder="0%"
+                      value={percentText[m.id] ?? ''}
+                      onChangeText={(t) => setPercentText({ ...percentText, [m.id]: t })}
+                      keyboardType="decimal-pad"
+                      inputMode="decimal"
+                      style={styles.inputRowField}
+                    />
+                  </View>
+                ))}
+                <ThemedText type="small" themeColor="textSecondary" style={styles.remaining}>
+                  {(() => {
+                    const total = members.reduce(
+                      (sum, m) => sum + (parseFloat(percentText[m.id] || '0') || 0),
+                      0
+                    );
+                    return total === 100 ? '✓ adds up to 100%' : `${total}% of 100%`;
+                  })()}
+                </ThemedText>
+              </View>
+            )}
+          </View>
         )}
 
         <FormError message={formError} />
@@ -262,22 +328,30 @@ export function ExpenseForm({
   );
 }
 
-function Chip({
+function ModeChip({
   label,
-  selected,
+  active,
   onPress,
 }: {
   label: string;
-  selected: boolean;
+  active: boolean;
   onPress: () => void;
 }) {
+  const theme = useTheme();
   return (
     <Pressable onPress={onPress}>
-      <ThemedView type={selected ? 'backgroundSelected' : 'backgroundElement'} style={styles.chip}>
-        <ThemedText type="small" themeColor={selected ? 'text' : 'textSecondary'}>
+      <View
+        style={[
+          styles.modeChip,
+          {
+            borderColor: active ? theme.accent : theme.border,
+            backgroundColor: active ? theme.backgroundSelected : theme.backgroundElement,
+          },
+        ]}>
+        <ThemedText type="small" themeColor={active ? 'text' : 'textSecondary'}>
           {label}
         </ThemedText>
-      </ThemedView>
+      </View>
     </Pressable>
   );
 }
@@ -297,25 +371,84 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     width: '100%',
   },
-  chipRow: {
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one,
+    paddingVertical: Spacing.two,
+  },
+  currency: {
+    fontSize: 34,
+    fontWeight: '600',
+  },
+  amountInput: {
+    fontSize: 44,
+    fontWeight: '700',
+    minWidth: 120,
+    textAlign: 'center',
+    padding: 0,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: Spacing.one,
+  },
+  options: {
+    gap: Spacing.two,
+    paddingTop: Spacing.three,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  label: {
+    letterSpacing: 1,
+  },
+  chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.two,
   },
-  chip: {
+  memberChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingVertical: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  modeChip: {
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.four,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
   },
   memberList: {
     gap: Spacing.two,
+    paddingTop: Spacing.one,
   },
   splitRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    padding: Spacing.three,
-    borderRadius: Spacing.three,
+    gap: Spacing.three,
+    paddingVertical: Spacing.one,
+  },
+  check: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkMark: {
+    color: '#ffffff',
+    fontSize: 12,
+    lineHeight: 14,
+    fontWeight: '700',
+  },
+  splitName: {
+    flex: 1,
   },
   inputRow: {
     flexDirection: 'row',
@@ -326,9 +459,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   inputRowField: {
-    flexBasis: 120,
+    flexBasis: 110,
     flexGrow: 0,
     alignSelf: 'auto',
+    textAlign: 'right',
   },
   remaining: {
     textAlign: 'right',
