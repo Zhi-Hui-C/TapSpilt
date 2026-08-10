@@ -1,4 +1,4 @@
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,8 +12,8 @@ import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth-context';
 import { formatCents, parseAmountToCents } from '@/lib/money';
-import { useCreateItemizedBill } from '@/lib/queries/expenses';
-import { useGroups } from '@/lib/queries/groups';
+import { useCreateExpense, useCreateItemizedBill } from '@/lib/queries/expenses';
+import { useGroup, useGroups } from '@/lib/queries/groups';
 import { useMyProfile } from '@/lib/queries/profile';
 import { pickAndScanReceipt } from '@/lib/receipt';
 import { knownPeople, type Person } from '@/lib/quick-group';
@@ -26,12 +26,16 @@ const STEPS = 4;
 type ItemRow = { id: string; description: string; amountText: string };
 
 export default function ItemizedBillScreen() {
+  const { groupId } = useLocalSearchParams<{ groupId?: string }>();
   const router = useRouter();
   const theme = useTheme();
   const { session } = useSession();
   const { data: profile } = useMyProfile();
   const { data: groups } = useGroups();
+  const { data: group } = useGroup(groupId);
   const createBill = useCreateItemizedBill();
+  const createInGroup = useCreateExpense(groupId ?? '');
+  const groupMode = !!groupId && !!group;
 
   const [step, setStep] = useState(1);
   const [description, setDescription] = useState('');
@@ -55,10 +59,24 @@ export default function ItemizedBillScreen() {
   );
   const myName = profile?.display_name ?? 'You';
   const others = [...selected.values()];
-  const participants = [
-    { key: 'me', name: 'You', avatarName: myName },
-    ...others.map((p) => ({ key: p.key, name: p.name, avatarName: p.name })),
-  ];
+  const myUserId = session?.user.id;
+  const selfKey = groupMode
+    ? (group!.members.find((m) => m.linked_user_id === myUserId)?.id ?? 'me')
+    : 'me';
+  // In a group we split across its members; otherwise across me + picked people.
+  const participants = groupMode
+    ? group!.members.map((m) => ({
+        key: m.id,
+        name: m.linked_user_id === myUserId ? 'You' : m.display_name,
+        avatarName: m.display_name,
+      }))
+    : [
+        { key: 'me', name: 'You', avatarName: myName },
+        ...others.map((p) => ({ key: p.key, name: p.name, avatarName: p.name })),
+      ];
+  const effectivePaidByKey = participants.some((p) => p.key === paidByKey) ? paidByKey : selfKey;
+  const totalSteps = groupMode ? STEPS - 1 : STEPS;
+  const displayStep = groupMode && step > 2 ? step - 1 : step;
 
   const validItems = items
     .map((i) => ({ id: i.id, description: i.description, amountCents: parseAmountToCents(i.amountText) }))
@@ -155,7 +173,13 @@ export default function ItemizedBillScreen() {
     setError(null);
     if (step === 1) {
       if (validItems.length === 0) return setError('Add at least one item with a price');
-      setStep(2);
+      if (groupMode) {
+        // No people step in a group — its members are the split.
+        setSelectedItemId((cur) => cur ?? validItems[0]?.id ?? null);
+        setStep(3);
+      } else {
+        setStep(2);
+      }
     } else if (step === 2) {
       if (others.length === 0) return setError('Add at least one person to split with');
       setSelectedItemId((cur) => cur ?? validItems[0]?.id ?? null);
@@ -169,7 +193,7 @@ export default function ItemizedBillScreen() {
   function goBack() {
     setError(null);
     if (step > 1) {
-      setStep(step - 1);
+      setStep(groupMode && step === 3 ? 1 : step - 1);
     } else if (router.canGoBack()) {
       router.back();
     } else {
@@ -181,19 +205,44 @@ export default function ItemizedBillScreen() {
   async function handleSave() {
     setError(null);
     try {
-      const { groupId } = await createBill.mutateAsync({
+      if (groupMode) {
+        // Items are already split into per-member shares (keys = member ids) —
+        // save straight into this group like any other expense.
+        await createInGroup.mutateAsync({
+          description: description.trim() || 'Receipt',
+          amountCents: total,
+          currency: group!.default_currency,
+          paidByMemberId: effectivePaidByKey,
+          splits: reviewSplits,
+          receipt: null,
+        });
+        router.replace(`/group/${groupId}`);
+        return;
+      }
+      const res = await createBill.mutateAsync({
         people: others,
         description: description.trim() || 'Receipt',
         currency: CURRENCY,
         paidByKey,
         taxCents,
         tipCents,
-        items: validItems.map((i) => ({ amountCents: i.amountCents, memberKeys: assignments[i.id] ?? [] })),
+        items: validItems.map((i) => ({
+          amountCents: i.amountCents,
+          memberKeys: assignments[i.id] ?? [],
+        })),
       });
-      router.replace(`/group/${groupId}`);
+      router.replace(`/group/${res.groupId}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save the bill');
     }
+  }
+
+  if (groupId && !group) {
+    return (
+      <ThemedView style={styles.loadingScreen}>
+        <ActivityIndicator color={theme.accent} />
+      </ThemedView>
+    );
   }
 
   return (
@@ -202,7 +251,10 @@ export default function ItemizedBillScreen() {
       <SafeAreaView style={styles.frame} edges={['bottom']}>
         <View style={[styles.progressTrack, { backgroundColor: theme.backgroundSelected }]}>
           <View
-            style={[styles.progressFill, { backgroundColor: theme.accent, width: `${(step / STEPS) * 100}%` }]}
+            style={[
+              styles.progressFill,
+              { backgroundColor: theme.accent, width: `${(displayStep / totalSteps) * 100}%` },
+            ]}
           />
         </View>
 
@@ -419,11 +471,16 @@ export default function ItemizedBillScreen() {
                       style={[
                         styles.payChip,
                         {
-                          borderColor: paidByKey === p.key ? theme.accent : theme.border,
-                          backgroundColor: paidByKey === p.key ? theme.backgroundSelected : theme.backgroundElement,
+                          borderColor: effectivePaidByKey === p.key ? theme.accent : theme.border,
+                          backgroundColor:
+                            effectivePaidByKey === p.key
+                              ? theme.backgroundSelected
+                              : theme.backgroundElement,
                         },
                       ]}>
-                      <ThemedText type="small" themeColor={paidByKey === p.key ? 'text' : 'textSecondary'}>
+                      <ThemedText
+                        type="small"
+                        themeColor={effectivePaidByKey === p.key ? 'text' : 'textSecondary'}>
                         {p.name}
                       </ThemedText>
                     </View>
@@ -457,7 +514,11 @@ export default function ItemizedBillScreen() {
           ) : (
             <PrimaryButton
               title={`Save — ${formatCents(total, CURRENCY)}`}
-              loading={createBill.isPending || createBill.isSuccess}
+              loading={
+                groupMode
+                  ? createInGroup.isPending || createInGroup.isSuccess
+                  : createBill.isPending || createBill.isSuccess
+              }
               onPress={handleSave}
               style={styles.footerBtn}
             />
@@ -510,6 +571,10 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     flexDirection: 'row',
+    justifyContent: 'center',
+  },
+  loadingScreen: {
+    flex: 1,
     justifyContent: 'center',
   },
   frame: {

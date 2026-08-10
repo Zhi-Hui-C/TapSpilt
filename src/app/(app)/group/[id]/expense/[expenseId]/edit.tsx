@@ -31,9 +31,9 @@ export default function EditExpenseScreen() {
 
   return (
     <ExpenseForm
-      members={group.members.map((m) => ({
-        id: m.id,
-        display_name: m.display_name,
+      participants={group.members.map((m) => ({
+        key: m.id,
+        displayName: m.display_name,
         isSelf: m.linked_user_id === session?.user.id,
       }))}
       currency={expense.currency}
@@ -47,7 +47,10 @@ export default function EditExpenseScreen() {
       pending={updateExpense.isPending}
       onSubmit={async (values) => {
         await updateExpense.mutateAsync({
-          ...values,
+          description: values.description,
+          amountCents: values.amountCents,
+          paidByMemberId: values.paidByKey,
+          splits: values.splits,
           currency: expense.currency,
         });
         router.back();

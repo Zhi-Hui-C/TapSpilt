@@ -12,29 +12,48 @@ import { splitByPercent, splitEqually, splitExact, type Split } from '@/lib/spli
 
 type Mode = 'equal' | 'exact' | 'percent';
 
-export type ExpenseFormMember = {
-  id: string;
-  display_name: string;
+/**
+ * A row in the split. `key` is whatever the caller uses to identify a person:
+ * a member id inside a real group, or 'me'/a person-key for a quick bill that
+ * hasn't been turned into a group yet. The form never interprets it — it just
+ * hands the same keys back on submit.
+ */
+export type ExpenseParticipant = {
+  key: string;
+  displayName: string;
   isSelf: boolean;
 };
 
 export type ExpenseFormValues = {
   description: string;
   amountCents: number;
-  paidByMemberId: string;
+  /** participant key of the payer */
+  paidByKey: string;
+  /** splits keyed by participant key (Split.memberId holds the key) */
   splits: Split[];
 };
 
 export type ExpenseFormInitial = {
   description: string;
   amountText: string;
+  /** participant key of the payer */
   paidBy: string;
-  /** member id → amount text; when present the form opens in "exact" mode */
+  /** participant key → amount text; when present the form opens in "exact" mode */
   exactAmounts?: Record<string, string>;
 };
 
+/** Present only in quick (group-less) mode: lets the user build the split set. */
+export type ExpensePeoplePicker = {
+  /** known people not yet in the split */
+  suggestions: { key: string; displayName: string }[];
+  /** add or remove a suggested/added person */
+  onToggle: (key: string) => void;
+  /** add a brand-new person by name */
+  onAddByName: (name: string) => void;
+};
+
 type Props = {
-  members: ExpenseFormMember[];
+  participants: ExpenseParticipant[];
   currency: string;
   initial?: ExpenseFormInitial;
   submitLabel: string;
@@ -42,16 +61,22 @@ type Props = {
   onSubmit: (values: ExpenseFormValues) => Promise<void>;
   /** Optional content rendered above the form fields (e.g. a receipt scanner). */
   topSlot?: ReactNode;
+  /** Optional content rendered below the submit button (e.g. a "split by item" link). */
+  footerSlot?: ReactNode;
+  /** When present, renders a "Split with" people picker (quick, group-less mode). */
+  peoplePicker?: ExpensePeoplePicker;
 };
 
 export function ExpenseForm({
-  members,
+  participants,
   currency,
   initial,
   submitLabel,
   pending,
   onSubmit,
   topSlot,
+  footerSlot,
+  peoplePicker,
 }: Props) {
   const theme = useTheme();
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -62,27 +87,29 @@ export function ExpenseForm({
   const [exactText, setExactText] = useState<Record<string, string>>(initial?.exactAmounts ?? {});
   const [percentText, setPercentText] = useState<Record<string, string>>({});
   const [showOptions, setShowOptions] = useState(!!initial?.exactAmounts);
+  const [newName, setNewName] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  const myMemberId = members.find((m) => m.isSelf)?.id ?? null;
-  const payer = paidBy ?? myMemberId;
+  const selfKey = participants.find((p) => p.isSelf)?.key ?? null;
+  // Keep the payer valid even if they get removed from the split.
+  const payer = paidBy && participants.some((p) => p.key === paidBy) ? paidBy : selfKey;
   const amountCents = parseAmountToCents(amountText);
 
   /** Build splits from current form state; throws with a friendly message. */
   function buildSplits(): Split[] {
     if (amountCents === null) throw new Error('Enter a valid amount, like 12.50');
     if (mode === 'equal') {
-      const included = members.filter((m) => !excluded.has(m.id)).map((m) => m.id);
+      const included = participants.filter((p) => !excluded.has(p.key)).map((p) => p.key);
       return splitEqually(amountCents, included);
     }
     if (mode === 'percent') {
-      const entries = members
-        .map((m) => ({ memberId: m.id, percent: parseFloat(percentText[m.id] || '0') || 0 }))
+      const entries = participants
+        .map((p) => ({ memberId: p.key, percent: parseFloat(percentText[p.key] || '0') || 0 }))
         .filter((e) => e.percent > 0);
       return splitByPercent(amountCents, entries);
     }
-    const entries = members
-      .map((m) => ({ memberId: m.id, amountCents: parseAmountToCents(exactText[m.id] || '0') }))
+    const entries = participants
+      .map((p) => ({ memberId: p.key, amountCents: parseAmountToCents(exactText[p.key] || '0') }))
       .filter((e): e is Split => e.amountCents !== null && e.amountCents > 0);
     return splitExact(amountCents, entries);
   }
@@ -95,7 +122,7 @@ export function ExpenseForm({
       return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [members, amountCents, mode, excluded, exactText, percentText]);
+  }, [participants, amountCents, mode, excluded, exactText, percentText]);
 
   async function handleSave() {
     setFormError(null);
@@ -106,7 +133,7 @@ export function ExpenseForm({
       await onSubmit({
         description: description.trim(),
         amountCents: amountCents!,
-        paidByMemberId: payer,
+        paidByKey: payer,
         splits,
       });
     } catch (e) {
@@ -114,14 +141,21 @@ export function ExpenseForm({
     }
   }
 
-  const payerMember = members.find((m) => m.id === payer);
-  const paidByLabel = payerMember?.isSelf
+  function submitNewName() {
+    const name = newName.trim();
+    if (!name) return;
+    peoplePicker?.onAddByName(name);
+    setNewName('');
+  }
+
+  const payerParticipant = participants.find((p) => p.key === payer);
+  const paidByLabel = payerParticipant?.isSelf
     ? 'You paid'
-    : `${payerMember?.display_name ?? 'Someone'} paid`;
-  const includedCount = members.filter((m) => !excluded.has(m.id)).length;
+    : `${payerParticipant?.displayName ?? 'Someone'} paid`;
+  const includedCount = participants.filter((p) => !excluded.has(p.key)).length;
   const modeLabel =
     mode === 'equal'
-      ? `split evenly${includedCount < members.length ? ` (${includedCount})` : ''}`
+      ? `split evenly${includedCount < participants.length ? ` (${includedCount})` : ''}`
       : mode === 'exact'
         ? 'exact amounts'
         : 'percentages';
@@ -152,6 +186,52 @@ export function ExpenseForm({
           onChangeText={setDescription}
         />
 
+        {peoplePicker && (
+          <>
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.label}>
+              SPLIT WITH
+            </ThemedText>
+            <View style={styles.chips}>
+              {participants.map((p) => (
+                <PersonChip
+                  key={p.key}
+                  label={p.isSelf ? 'You' : p.displayName}
+                  avatarName={p.displayName}
+                  selected
+                  locked={p.isSelf}
+                  removable={!p.isSelf}
+                  onPress={() => peoplePicker.onToggle(p.key)}
+                />
+              ))}
+              {peoplePicker.suggestions.map((s) => (
+                <PersonChip
+                  key={s.key}
+                  label={s.displayName}
+                  avatarName={s.displayName}
+                  selected={false}
+                  onPress={() => peoplePicker.onToggle(s.key)}
+                />
+              ))}
+            </View>
+            <View style={styles.addRow}>
+              <ThemedTextInput
+                placeholder="Add someone by name"
+                value={newName}
+                onChangeText={setNewName}
+                onSubmitEditing={submitNewName}
+                returnKeyType="done"
+                style={styles.addInput}
+              />
+              <PrimaryButton
+                title="Add"
+                disabled={!newName.trim()}
+                onPress={submitNewName}
+                style={styles.addBtn}
+              />
+            </View>
+          </>
+        )}
+
         <Pressable onPress={() => setShowOptions((s) => !s)} style={styles.summaryRow}>
           <ThemedText type="small" themeColor="textSecondary">
             {paidByLabel} · {modeLabel}
@@ -167,19 +247,19 @@ export function ExpenseForm({
               PAID BY
             </ThemedText>
             <View style={styles.chips}>
-              {members.map((m) => (
-                <Pressable key={m.id} onPress={() => setPaidBy(m.id)}>
+              {participants.map((p) => (
+                <Pressable key={p.key} onPress={() => setPaidBy(p.key)}>
                   <View
                     style={[
                       styles.memberChip,
                       {
-                        borderColor: payer === m.id ? theme.accent : theme.border,
+                        borderColor: payer === p.key ? theme.accent : theme.border,
                         backgroundColor:
-                          payer === m.id ? theme.backgroundSelected : theme.backgroundElement,
+                          payer === p.key ? theme.backgroundSelected : theme.backgroundElement,
                       },
                     ]}>
-                    <Avatar name={m.display_name} size={22} />
-                    <ThemedText type="small">{m.isSelf ? 'You' : m.display_name}</ThemedText>
+                    <Avatar name={p.displayName} size={22} />
+                    <ThemedText type="small">{p.isSelf ? 'You' : p.displayName}</ThemedText>
                   </View>
                 </Pressable>
               ))}
@@ -204,16 +284,16 @@ export function ExpenseForm({
 
             {mode === 'equal' && (
               <View style={styles.memberList}>
-                {members.map((m) => {
-                  const included = !excluded.has(m.id);
-                  const share = preview?.find((s) => s.memberId === m.id)?.amountCents;
+                {participants.map((p) => {
+                  const included = !excluded.has(p.key);
+                  const share = preview?.find((s) => s.memberId === p.key)?.amountCents;
                   return (
                     <Pressable
-                      key={m.id}
+                      key={p.key}
                       onPress={() => {
                         const next = new Set(excluded);
-                        if (included) next.add(m.id);
-                        else next.delete(m.id);
+                        if (included) next.add(p.key);
+                        else next.delete(p.key);
                         setExcluded(next);
                       }}>
                       <View style={styles.splitRow}>
@@ -227,12 +307,12 @@ export function ExpenseForm({
                           ]}>
                           {included && <Text style={styles.checkMark}>✓</Text>}
                         </View>
-                        <Avatar name={m.display_name} size={28} />
+                        <Avatar name={p.displayName} size={28} />
                         <ThemedText
                           style={styles.splitName}
                           themeColor={included ? 'text' : 'textSecondary'}
                           numberOfLines={1}>
-                          {m.display_name}
+                          {p.displayName}
                         </ThemedText>
                         <ThemedText type="small" themeColor="textSecondary">
                           {included && share !== undefined ? formatCents(share, currency) : ''}
@@ -246,16 +326,16 @@ export function ExpenseForm({
 
             {mode === 'exact' && (
               <View style={styles.memberList}>
-                {members.map((m) => (
-                  <View key={m.id} style={styles.inputRow}>
-                    <Avatar name={m.display_name} size={28} />
+                {participants.map((p) => (
+                  <View key={p.key} style={styles.inputRow}>
+                    <Avatar name={p.displayName} size={28} />
                     <ThemedText style={styles.inputRowLabel} numberOfLines={1}>
-                      {m.display_name}
+                      {p.displayName}
                     </ThemedText>
                     <ThemedTextInput
                       placeholder="0.00"
-                      value={exactText[m.id] ?? ''}
-                      onChangeText={(t) => setExactText({ ...exactText, [m.id]: t })}
+                      value={exactText[p.key] ?? ''}
+                      onChangeText={(t) => setExactText({ ...exactText, [p.key]: t })}
                       keyboardType="decimal-pad"
                       inputMode="decimal"
                       style={styles.inputRowField}
@@ -265,8 +345,8 @@ export function ExpenseForm({
                 {amountCents !== null && (
                   <ThemedText type="small" themeColor="textSecondary" style={styles.remaining}>
                     {(() => {
-                      const entered = members.reduce(
-                        (sum, m) => sum + (parseAmountToCents(exactText[m.id] || '0') ?? 0),
+                      const entered = participants.reduce(
+                        (sum, p) => sum + (parseAmountToCents(exactText[p.key] || '0') ?? 0),
                         0
                       );
                       const left = amountCents - entered;
@@ -281,16 +361,16 @@ export function ExpenseForm({
 
             {mode === 'percent' && (
               <View style={styles.memberList}>
-                {members.map((m) => (
-                  <View key={m.id} style={styles.inputRow}>
-                    <Avatar name={m.display_name} size={28} />
+                {participants.map((p) => (
+                  <View key={p.key} style={styles.inputRow}>
+                    <Avatar name={p.displayName} size={28} />
                     <ThemedText style={styles.inputRowLabel} numberOfLines={1}>
-                      {m.display_name}
+                      {p.displayName}
                     </ThemedText>
                     <ThemedTextInput
                       placeholder="0%"
-                      value={percentText[m.id] ?? ''}
-                      onChangeText={(t) => setPercentText({ ...percentText, [m.id]: t })}
+                      value={percentText[p.key] ?? ''}
+                      onChangeText={(t) => setPercentText({ ...percentText, [p.key]: t })}
                       keyboardType="decimal-pad"
                       inputMode="decimal"
                       style={styles.inputRowField}
@@ -299,8 +379,8 @@ export function ExpenseForm({
                 ))}
                 <ThemedText type="small" themeColor="textSecondary" style={styles.remaining}>
                   {(() => {
-                    const total = members.reduce(
-                      (sum, m) => sum + (parseFloat(percentText[m.id] || '0') || 0),
+                    const total = participants.reduce(
+                      (sum, p) => sum + (parseFloat(percentText[p.key] || '0') || 0),
                       0
                     );
                     return total === 100 ? '✓ adds up to 100%' : `${total}% of 100%`;
@@ -323,6 +403,8 @@ export function ExpenseForm({
           disabled={!description.trim() || amountCents === null || !payer || !preview}
           onPress={handleSave}
         />
+
+        {footerSlot}
       </ScrollView>
     </ThemedView>
   );
@@ -351,6 +433,40 @@ function ModeChip({
         <ThemedText type="small" themeColor={active ? 'text' : 'textSecondary'}>
           {label}
         </ThemedText>
+      </View>
+    </Pressable>
+  );
+}
+
+function PersonChip({
+  label,
+  avatarName,
+  selected,
+  onPress,
+  locked,
+  removable,
+}: {
+  label: string;
+  avatarName: string;
+  selected: boolean;
+  onPress?: () => void;
+  locked?: boolean;
+  removable?: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable onPress={locked ? undefined : onPress} disabled={locked}>
+      <View
+        style={[
+          styles.personChip,
+          {
+            borderColor: selected ? theme.accent : theme.border,
+            backgroundColor: selected ? theme.backgroundSelected : theme.backgroundElement,
+          },
+        ]}>
+        <Avatar name={avatarName} size={24} />
+        <ThemedText type="small">{label}</ThemedText>
+        {removable && <Text style={[styles.chipX, { color: theme.textSecondary }]}>✕</Text>}
       </View>
     </Pressable>
   );
@@ -407,6 +523,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.two,
+  },
+  personChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingVertical: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  chipX: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  addRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  addInput: {
+    flex: 1,
+    alignSelf: 'auto',
+  },
+  addBtn: {
+    alignSelf: 'auto',
+    paddingHorizontal: Spacing.four,
   },
   memberChip: {
     flexDirection: 'row',

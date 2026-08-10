@@ -2,11 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSession } from '@/lib/auth-context';
 import type { Json } from '@/lib/database.types';
-import { parseAmountToCents } from '@/lib/money';
 import { ensureQuickGroup } from '@/lib/queries/groups';
 import { findMemberId, type Person } from '@/lib/quick-group';
 import type { ScannedReceipt } from '@/lib/receipt';
-import { splitByPercent, splitEqually, splitExact, type Split } from '@/lib/split';
+import { type Split } from '@/lib/split';
 import { splitByItems } from '@/lib/split-items';
 import { supabase } from '@/lib/supabase';
 
@@ -215,9 +214,10 @@ export function useCreateQuickBill() {
       currency: string;
       /** 'me' or a person's key. */
       paidByKey: string;
-      splitMode: 'equal' | 'exact' | 'percent';
-      /** exact = amount text, percent = percent text; keyed by 'me' or person.key. */
-      values?: Record<string, string>;
+      /** pre-computed splits keyed by 'me' or a person's key (from the form). */
+      splits: { key: string; amountCents: number }[];
+      /** optional scanned-receipt breakdown to store on the expense */
+      receipt?: ScannedReceipt | null;
     }) => {
       const myUserId = session!.user.id;
       const { groupId, members } = await ensureQuickGroup(myUserId, input.people);
@@ -225,39 +225,21 @@ export function useCreateQuickBill() {
       const myMemberId = members.find((m) => m.linked_user_id === myUserId)?.id;
       if (!myMemberId) throw new Error('Could not find your seat in the group.');
 
-      function memberIdForKey(key: string): string | undefined {
+      // Map the form's participant keys onto the seats the group ended up with.
+      const seatForKey = (key: string): string | undefined => {
         if (key === 'me') return myMemberId;
         const person = input.people.find((p) => p.key === key);
         return person ? findMemberId(members, person) : undefined;
-      }
+      };
 
-      const allKeys = ['me', ...input.people.map((p) => p.key)];
+      const dbSplits = input.splits
+        .map((s) => ({ member_id: seatForKey(s.key), amount_cents: s.amountCents }))
+        .filter(
+          (s): s is { member_id: string; amount_cents: number } =>
+            !!s.member_id && s.amount_cents > 0
+        );
 
-      let splits: Split[];
-      if (input.splitMode === 'percent') {
-        const entries = allKeys
-          .map((k) => ({
-            memberId: memberIdForKey(k),
-            percent: parseFloat(input.values?.[k] || '0') || 0,
-          }))
-          .filter((e): e is { memberId: string; percent: number } => !!e.memberId && e.percent > 0);
-        splits = splitByPercent(input.amountCents, entries);
-      } else if (input.splitMode === 'exact') {
-        const entries = allKeys
-          .map((k) => ({
-            memberId: memberIdForKey(k),
-            amountCents: parseAmountToCents(input.values?.[k] || '0'),
-          }))
-          .filter((e): e is Split => !!e.memberId && e.amountCents !== null && e.amountCents > 0);
-        splits = splitExact(input.amountCents, entries);
-      } else {
-        const memberIds = allKeys
-          .map((k) => memberIdForKey(k))
-          .filter((x): x is string => !!x);
-        splits = splitEqually(input.amountCents, memberIds);
-      }
-
-      const paidByMemberId = memberIdForKey(input.paidByKey) ?? myMemberId;
+      const paidByMemberId = seatForKey(input.paidByKey) ?? myMemberId;
 
       const { data, error } = await supabase.rpc('create_expense', {
         p_group_id: groupId,
@@ -265,9 +247,20 @@ export function useCreateQuickBill() {
         p_amount_cents: input.amountCents,
         p_currency: input.currency,
         p_paid_by: paidByMemberId,
-        p_splits: splits.map((s) => ({ member_id: s.memberId, amount_cents: s.amountCents })),
+        p_splits: dbSplits,
       });
       if (error) throw error;
+
+      if (input.receipt && data) {
+        // Best-effort (see useCreateExpense): don't fail the save if the receipt
+        // column isn't there yet.
+        const { error: receiptError } = await supabase
+          .from('expenses')
+          .update({ receipt: input.receipt as unknown as Json })
+          .eq('id', data as string);
+        if (receiptError) console.warn('Could not save receipt details:', receiptError.message);
+      }
+
       return { groupId, expenseId: data as string };
     },
     onSuccess: () => {

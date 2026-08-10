@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { ExpenseForm, type ExpenseFormInitial } from '@/components/expense-form';
-import { FormError } from '@/components/form';
+import { FormError, TextButton } from '@/components/form';
 import { ReceiptReview } from '@/components/receipt-review';
 import { ThemedText } from '@/components/themed-text';
 import { Card } from '@/components/ui/card';
@@ -91,17 +91,27 @@ export default function AddExpenseScreen() {
       key={formKey}
       topSlot={topSlot}
       initial={initial}
-      members={group.members.map((m) => ({
-        id: m.id,
-        display_name: m.display_name,
+      participants={group.members.map((m) => ({
+        key: m.id,
+        displayName: m.display_name,
         isSelf: m.linked_user_id === session?.user.id,
       }))}
       currency={group.default_currency}
       submitLabel="Save"
       pending={createExpense.isPending || createExpense.isSuccess}
+      footerSlot={
+        <TextButton
+          title="Lots of items? Split by item →"
+          onPress={() => router.push(`/itemized-bill?groupId=${group.id}`)}
+          style={styles.byItemLink}
+        />
+      }
       onSubmit={async (values) => {
         await createExpense.mutateAsync({
-          ...values,
+          description: values.description,
+          amountCents: values.amountCents,
+          paidByMemberId: values.paidByKey,
+          splits: values.splits,
           currency: group.default_currency,
           receipt: scanned,
         });
@@ -113,6 +123,9 @@ export default function AddExpenseScreen() {
 }
 
 const styles = StyleSheet.create({
+  byItemLink: {
+    alignSelf: 'center',
+  },
   scanCard: {
     gap: Spacing.two,
   },
