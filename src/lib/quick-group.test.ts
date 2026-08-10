@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findQuickGroup, knownPeople, quickGroupName } from './quick-group';
+import { findMemberId, findQuickGroup, knownPeople, quickGroupName } from './quick-group';
 
 const ME = 'user-me';
 
@@ -64,6 +64,31 @@ describe('findQuickGroup', () => {
     const ana = { key: 'user-ana', name: 'Ana', userId: 'user-ana' };
     const carl = { key: 'carl', name: 'Carl', userId: null };
     expect(findQuickGroup(groups, ME, [ana, carl])).toBeNull();
+  });
+});
+
+describe('findMemberId', () => {
+  const members = [
+    { id: 'm1', display_name: 'Me', linked_user_id: ME },
+    { id: 'm2', display_name: 'Ana', linked_user_id: 'user-ana' },
+    { id: 'm3', display_name: 'Bob', linked_user_id: null },
+  ];
+
+  it('matches a linked person by user id', () => {
+    expect(findMemberId(members, { key: 'user-ana', name: 'Ana', userId: 'user-ana' })).toBe('m2');
+  });
+
+  it('matches a phantom by case-insensitive name', () => {
+    expect(findMemberId(members, { key: 'bob', name: 'bob', userId: null })).toBe('m3');
+  });
+
+  it('does not match a phantom name onto a linked seat', () => {
+    // "Ana" as a phantom must not resolve to the linked Ana seat
+    expect(findMemberId(members, { key: 'ana', name: 'Ana', userId: null })).toBeUndefined();
+  });
+
+  it('returns undefined when nobody matches', () => {
+    expect(findMemberId(members, { key: 'carl', name: 'Carl', userId: null })).toBeUndefined();
   });
 });
 

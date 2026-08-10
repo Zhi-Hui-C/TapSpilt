@@ -8,6 +8,9 @@ export type ScannedReceipt = {
   merchant: string;
   expense_date: string;
   currency: string;
+  subtotal_cents: number;
+  tax_cents: number;
+  tip_cents: number;
   total_cents: number;
   category: string;
   line_items: ScannedLineItem[];
@@ -45,7 +48,21 @@ export async function pickAndScanReceipt(
   const { data, error } = await supabase.functions.invoke('scan-receipt', {
     body: { image: asset.base64, mediaType: asset.mimeType ?? 'image/jpeg' },
   });
-  if (error) throw error;
+  if (error) {
+    // supabase-js reports a non-2xx as a generic "non-2xx status code" error;
+    // dig out the function's own { error } message so the user sees the real cause.
+    const ctx = (error as { context?: Response }).context;
+    let detail: string | null = null;
+    if (ctx && typeof ctx.json === 'function') {
+      try {
+        const body = await ctx.json();
+        detail = typeof body?.error === 'string' ? body.error : null;
+      } catch {
+        // body unreadable — fall back to the generic message
+      }
+    }
+    throw new Error(detail ?? error.message);
+  }
   if (data?.error) throw new Error(data.error);
 
   return data.receipt as ScannedReceipt;

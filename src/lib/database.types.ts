@@ -131,6 +131,7 @@ export type Database = {
           id: string
           notes: string | null
           paid_by: string
+          receipt: Json | null
           receipt_path: string | null
           updated_at: string
         }
@@ -148,6 +149,7 @@ export type Database = {
           id?: string
           notes?: string | null
           paid_by: string
+          receipt?: Json | null
           receipt_path?: string | null
           updated_at?: string
         }
@@ -165,6 +167,7 @@ export type Database = {
           id?: string
           notes?: string | null
           paid_by?: string
+          receipt?: Json | null
           receipt_path?: string | null
           updated_at?: string
         }

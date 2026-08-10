@@ -3,11 +3,13 @@ import { useState } from 'react';
 import { ActivityIndicator, StyleSheet } from 'react-native';
 
 import { FormError, PrimaryButton } from '@/components/form';
+import { ReceiptReview } from '@/components/receipt-review';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
+import type { ScannedReceipt } from '@/lib/receipt';
 import { useDeleteExpense, useExpense } from '@/lib/queries/expenses';
 import { useGroup } from '@/lib/queries/groups';
 
@@ -69,6 +71,18 @@ export default function ExpenseDetailScreen() {
             </ThemedView>
           ))}
         </ThemedView>
+
+        {expense.receipt ? (
+          <>
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+              RECEIPT
+            </ThemedText>
+            <ReceiptReview
+              receipt={expense.receipt as unknown as ScannedReceipt}
+              currency={expense.currency}
+            />
+          </>
+        ) : null}
 
         {expense.notes ? (
           <ThemedText themeColor="textSecondary" style={styles.notes}>

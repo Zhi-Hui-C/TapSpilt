@@ -1,33 +1,48 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
+import { PrimaryButton, TextButton } from '@/components/form';
+import { MembersSection } from '@/components/members-section';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { Avatar } from '@/components/ui/avatar';
+import { Card } from '@/components/ui/card';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth-context';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
 import { useBalances, useExpenses } from '@/lib/queries/expenses';
-import { useAddMember, useAddSeats, useGroup, useRemoveMember } from '@/lib/queries/groups';
+import { useAddMember, useGroup, useRemoveMember } from '@/lib/queries/groups';
 import { useCreateInvite } from '@/lib/queries/invites';
 import { shareLink } from '@/lib/share';
 
 export default function GroupScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const theme = useTheme();
   const { session } = useSession();
   const { data: group, isLoading } = useGroup(id);
   const { data: expenses } = useExpenses(id);
   const { data: balances } = useBalances(id);
   const addMember = useAddMember(id!);
-  const addSeats = useAddSeats(id!);
   const removeMember = useRemoveMember(id!);
   const createInvite = useCreateInvite(id!);
-  const [newMemberName, setNewMemberName] = useState('');
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [inviteMessage, setInviteMessage] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+  function toggleExpanded(expenseId: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(expenseId)) next.delete(expenseId);
+      else next.add(expenseId);
+      return next;
+    });
+  }
 
   async function handleInvite(memberId?: string) {
     setInviteMessage(null);
@@ -51,27 +66,33 @@ export default function GroupScreen() {
     }
   }
 
-  async function handleAddMember() {
-    const name = newMemberName.trim();
-    if (!name) return;
+  async function handleAddMember(name: string) {
     try {
       await addMember.mutateAsync({ displayName: name });
-      setNewMemberName('');
     } catch {
-      // shown via addMember.error
+      // surfaced via addMember.error → MembersSection addError
     }
   }
 
   if (isLoading || !group) {
     return (
       <ThemedView style={styles.loading}>
-        <ActivityIndicator />
+        <ActivityIndicator color={theme.accent} />
       </ThemedView>
     );
   }
 
+  const balancesByMember: Record<string, number> = {};
+  for (const b of balances ?? []) {
+    if (b.member_id) balancesByMember[b.member_id] = b.balance_cents ?? 0;
+  }
+
+  const myMemberId =
+    group.members.find((m) => m.linked_user_id === session?.user.id)?.id ?? null;
   const memberName = (memberId: string | null) =>
     group.members.find((m) => m.id === memberId)?.display_name ?? '?';
+  const hasExpenses = (expenses?.length ?? 0) > 0;
+  const addExpense = () => router.push(`/group/${group.id}/add-expense`);
 
   return (
     <ThemedView style={styles.container}>
@@ -80,182 +101,163 @@ export default function GroupScreen() {
         <FlatList
           data={expenses ?? []}
           keyExtractor={(e) => e.id}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 96 }]}
+          showsVerticalScrollIndicator={false}
           ListHeaderComponent={
             <>
-              {balances && balances.length > 0 && (
-                <>
-                  <ThemedText
-                    type="smallBold"
-                    themeColor="textSecondary"
-                    style={styles.sectionLabel}>
-                    BALANCES
-                  </ThemedText>
-                  <ThemedView type="backgroundElement" style={styles.balanceCard}>
-                    {balances.map((b) => (
-                      <ThemedView
-                        key={b.member_id}
-                        type="backgroundElement"
-                        style={styles.balanceRow}>
-                        <ThemedText>{b.display_name}</ThemedText>
-                        <ThemedText
-                          style={
-                            (b.balance_cents ?? 0) > 0
-                              ? styles.positive
-                              : (b.balance_cents ?? 0) < 0
-                                ? styles.negative
-                                : undefined
-                          }
-                          themeColor={(b.balance_cents ?? 0) === 0 ? 'textSecondary' : undefined}>
-                          {(b.balance_cents ?? 0) === 0
-                            ? 'settled up'
-                            : formatCents(b.balance_cents ?? 0, group.default_currency)}
-                        </ThemedText>
-                      </ThemedView>
-                    ))}
-                  </ThemedView>
-                </>
+              <MembersSection
+                members={group.members}
+                balancesByMember={balancesByMember}
+                currency={group.default_currency}
+                currentUserId={session?.user.id}
+                onAddPerson={handleAddMember}
+                addPending={addMember.isPending}
+                addError={addMember.error ? addMember.error.message : null}
+                onInvite={handleInvite}
+                invitePending={createInvite.isPending}
+                inviteMessage={inviteMessage}
+                onRemove={handleRemoveMember}
+                removeError={removeError}
+              />
+
+              {hasExpenses && (
+                <View style={styles.actionRow}>
+                  <PrimaryButton
+                    title="Settle up"
+                    onPress={() => router.push(`/group/${group.id}/settle`)}
+                    style={[styles.actionButton, { backgroundColor: theme.positive }]}
+                  />
+                </View>
               )}
 
-              <ThemedView style={styles.actionRow}>
-                <PrimaryButton
-                  title="Add expense"
-                  onPress={() => router.push(`/group/${group.id}/add-expense`)}
-                  style={styles.actionButton}
-                />
-                <PrimaryButton
-                  title="Settle up"
-                  onPress={() => router.push(`/group/${group.id}/settle`)}
-                  style={[styles.actionButton, styles.settleButton]}
-                />
-              </ThemedView>
-
-              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
-                EXPENSES
-              </ThemedText>
-              {(expenses?.length ?? 0) === 0 && (
-                <ThemedText themeColor="textSecondary">
-                  No expenses yet — add the first one.
+              {hasExpenses && (
+                <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+                  EXPENSES
                 </ThemedText>
               )}
             </>
           }
-          renderItem={({ item }) => (
-            <Pressable onPress={() => router.push(`/group/${group.id}/expense/${item.id}`)}>
-              {({ pressed }) => (
-                <ThemedView
-                  type={pressed ? 'backgroundSelected' : 'backgroundElement'}
-                  style={styles.expenseRow}>
-                  <ThemedView
-                    type={pressed ? 'backgroundSelected' : 'backgroundElement'}
-                    style={styles.expenseInfo}>
-                    <ThemedText>{item.description}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {memberName(item.paid_by)} paid · {item.expense_date}
-                    </ThemedText>
-                  </ThemedView>
-                  <ThemedText>{formatCents(item.amount_cents, item.currency)}</ThemedText>
-                </ThemedView>
-              )}
-            </Pressable>
-          )}
+          ListEmptyComponent={
+            <Card style={styles.emptyCard}>
+              <View style={[styles.emptyIcon, { backgroundColor: theme.backgroundSelected }]}>
+                <Text style={styles.emptyIconGlyph}>🧾</Text>
+              </View>
+              <ThemedText type="subtitle" style={styles.center}>
+                No expenses yet
+              </ThemedText>
+              <ThemedText themeColor="textSecondary" style={[styles.center, styles.emptySub]}>
+                Add an expense, scan a receipt, and split it with this group.
+              </ThemedText>
+              <Pressable
+                onPress={addExpense}
+                accessibilityLabel="Add expense"
+                style={({ pressed }) => [
+                  styles.plusCircle,
+                  { backgroundColor: theme.ink },
+                  pressed && styles.pressed,
+                ]}>
+                <Text style={[styles.plusGlyph, { color: theme.onInk }]}>+</Text>
+              </Pressable>
+            </Card>
+          }
           ListFooterComponent={
-            <>
-              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
-                MEMBERS
-              </ThemedText>
-              <ThemedView style={styles.membersList}>
-                {group.members.map((m) => (
-                  <ThemedView key={m.id} type="backgroundElement" style={styles.memberRow}>
-                    <ThemedText>{m.display_name}</ThemedText>
-                    <ThemedView type="backgroundElement" style={styles.memberRowRight}>
-                      {!m.linked_user_id && (
-                        <Pressable
-                          onPress={() => handleInvite(m.id)}
-                          hitSlop={Spacing.two}
-                          accessibilityLabel={`Invite ${m.display_name}`}>
-                          <ThemedText type="linkPrimary">invite</ThemedText>
-                        </Pressable>
-                      )}
-                      <ThemedText type="small" themeColor="textSecondary">
-                        {m.linked_user_id === session?.user.id ? 'you' : ''}
-                      </ThemedText>
-                      {m.linked_user_id !== session?.user.id && (
-                        <Pressable
-                          onPress={() => handleRemoveMember(m.id, m.display_name)}
-                          hitSlop={Spacing.two}
-                          accessibilityLabel={`Remove ${m.display_name}`}>
-                          {({ pressed }) => (
-                            <ThemedText
-                              type="smallBold"
-                              themeColor="textSecondary"
-                              style={pressed && styles.removePressed}>
-                              ✕
-                            </ThemedText>
-                          )}
-                        </Pressable>
-                      )}
-                    </ThemedView>
-                  </ThemedView>
-                ))}
-              </ThemedView>
-              <FormError message={removeError} />
-              <ThemedView style={styles.addMember}>
-                {/* Fast path: add empty seats now, let people name themselves on join */}
-                <ThemedText type="small" themeColor="textSecondary">
-                  Add people to split with — no names needed. They&apos;ll name themselves from the
-                  invite link.
-                </ThemedText>
-                <ThemedView style={styles.seatButtons}>
-                  {[1, 2, 3].map((n) => (
-                    <Pressable key={n} onPress={() => addSeats.mutate(n)} disabled={addSeats.isPending}>
-                      {({ pressed }) => (
-                        <ThemedView
-                          type={pressed ? 'backgroundSelected' : 'backgroundElement'}
-                          style={styles.seatButton}>
-                          <ThemedText type="small">+{n} seat{n === 1 ? '' : 's'}</ThemedText>
-                        </ThemedView>
-                      )}
-                    </Pressable>
-                  ))}
-                  {addSeats.isPending && <ActivityIndicator />}
-                </ThemedView>
-                <FormError message={addSeats.error ? addSeats.error.message : null} />
-
-                <PrimaryButton
-                  title="Share invite link"
-                  loading={createInvite.isPending}
-                  onPress={() => handleInvite()}
-                  style={styles.inviteButton}
-                />
-                {inviteMessage && (
-                  <ThemedText type="small" themeColor="textSecondary" style={styles.inviteMessage}>
-                    {inviteMessage}
-                  </ThemedText>
-                )}
-
-                {/* Secondary: name someone yourself */}
-                <ThemedText type="small" themeColor="textSecondary" style={styles.orNameLabel}>
-                  Or add someone by name:
-                </ThemedText>
-                <ThemedTextInput
-                  placeholder="Name (optional)"
-                  value={newMemberName}
-                  onChangeText={setNewMemberName}
-                  onSubmitEditing={handleAddMember}
-                />
-                <PrimaryButton
-                  title="Add named member"
-                  loading={addMember.isPending}
-                  disabled={!newMemberName.trim()}
-                  onPress={handleAddMember}
-                />
-                <FormError message={addMember.error ? addMember.error.message : null} />
-              </ThemedView>
-            </>
+            hasExpenses ? (
+              <Pressable
+                onPress={addExpense}
+                accessibilityLabel="Add another expense"
+                style={styles.addMore}>
+                <View style={[styles.addMoreCircle, { borderColor: theme.border }]}>
+                  <Text style={[styles.addMorePlus, { color: theme.accent }]}>+</Text>
+                </View>
+              </Pressable>
+            ) : null
           }
+          renderItem={({ item }) => {
+            const isOpen = expanded.has(item.id);
+            const payerName = memberName(item.paid_by);
+            const payerFirst = payerName.split(/\s+/)[0];
+            const myShare = myMemberId
+              ? item.expense_splits.find((s) => s.member_id === myMemberId)?.amount_cents ?? 0
+              : 0;
+            const iPaid = myMemberId != null && item.paid_by === myMemberId;
+            let stake: { text: string; color: string } | null = null;
+            if (iPaid && item.amount_cents - myShare > 0) {
+              stake = {
+                text: `you lent ${formatCents(item.amount_cents - myShare, item.currency)}`,
+                color: theme.positive,
+              };
+            } else if (!iPaid && myShare > 0) {
+              stake = { text: `you owe ${formatCents(myShare, item.currency)}`, color: theme.negative };
+            }
+            return (
+              <Card onPress={() => toggleExpanded(item.id)} style={styles.expenseRow}>
+                <View style={styles.expenseInner}>
+                  <Avatar name={payerName} size={40} />
+                  <View style={styles.expenseInfo}>
+                    <ThemedText numberOfLines={1}>{item.description}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {payerFirst} paid · {item.expense_date}
+                    </ThemedText>
+                  </View>
+                  <View style={styles.expenseRight}>
+                    <ThemedText type="smallBold">
+                      {formatCents(item.amount_cents, item.currency)}
+                    </ThemedText>
+                    {stake && (
+                      <ThemedText type="small" style={{ color: stake.color }}>
+                        {stake.text}
+                      </ThemedText>
+                    )}
+                  </View>
+                  <ThemedText type="small" themeColor="textSecondary" style={styles.chevron}>
+                    {isOpen ? '▴' : '▾'}
+                  </ThemedText>
+                </View>
+
+                {isOpen && (
+                  <View style={[styles.splitBox, { borderTopColor: theme.border }]}>
+                    {item.expense_splits.map((s) => {
+                      const isPayer = s.member_id === item.paid_by;
+                      const isMe = myMemberId != null && s.member_id === myMemberId;
+                      return (
+                        <View key={s.member_id} style={styles.splitLine}>
+                          <ThemedText type="small" numberOfLines={1} style={styles.splitName}>
+                            {memberName(s.member_id)}
+                            {isMe ? ' · you' : ''}
+                          </ThemedText>
+                          <ThemedText type="small" themeColor="textSecondary">
+                            {isPayer ? 'paid' : `owes ${payerFirst}`}
+                          </ThemedText>
+                          <ThemedText type="smallBold" style={styles.splitAmount}>
+                            {formatCents(s.amount_cents, item.currency)}
+                          </ThemedText>
+                        </View>
+                      );
+                    })}
+                    <TextButton
+                      title="View full details"
+                      onPress={() => router.push(`/group/${group.id}/expense/${item.id}`)}
+                      style={styles.detailsLink}
+                    />
+                  </View>
+                )}
+              </Card>
+            );
+          }}
         />
       </ThemedView>
+
+      <Pressable
+        onPress={addExpense}
+        accessibilityLabel="Add expense"
+        style={({ pressed }) => [
+          styles.fab,
+          { backgroundColor: theme.ink, bottom: insets.bottom + Spacing.four },
+          pressed && styles.pressed,
+        ]}>
+        <Text style={[styles.fabPlus, { color: theme.onInk }]}>+</Text>
+        <ThemedText style={[styles.fabText, { color: theme.onInk }]}>Add Expense</ThemedText>
+      </Pressable>
     </ThemedView>
   );
 }
@@ -273,6 +275,7 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     maxWidth: MaxContentWidth,
+    width: '100%',
     paddingHorizontal: Spacing.four,
   },
   list: {
@@ -286,81 +289,134 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: 'row',
     gap: Spacing.two,
+    paddingTop: Spacing.three,
   },
   actionButton: {
     flex: 1,
     alignSelf: 'auto',
   },
-  settleButton: {
-    backgroundColor: '#2f9e44',
-  },
-  balanceCard: {
-    borderRadius: Spacing.three,
-    padding: Spacing.three,
-    gap: Spacing.two,
-    marginBottom: Spacing.three,
-  },
-  balanceRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  positive: {
-    color: '#2f9e44',
-  },
-  negative: {
-    color: '#e5484d',
-  },
   expenseRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: Spacing.three,
-    borderRadius: Spacing.three,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
   },
-  expenseInfo: {
-    gap: Spacing.half,
-    flexShrink: 1,
-  },
-  membersList: {
-    gap: Spacing.two,
-  },
-  memberRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: Spacing.three,
-    borderRadius: Spacing.three,
-  },
-  memberRowRight: {
+  expenseInner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
   },
-  removePressed: {
-    opacity: 0.5,
+  expenseInfo: {
+    flex: 1,
+    gap: Spacing.half,
   },
-  addMember: {
-    gap: Spacing.two,
-    paddingTop: Spacing.three,
+  expenseRight: {
+    alignItems: 'flex-end',
+    gap: Spacing.half,
   },
-  seatButtons: {
+  chevron: {
+    marginLeft: Spacing.one,
+  },
+  splitBox: {
+    marginTop: Spacing.two,
+    paddingTop: Spacing.two,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: Spacing.one,
+  },
+  splitLine: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    flexWrap: 'wrap',
   },
-  seatButton: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.four,
+  splitName: {
+    flex: 1,
   },
-  orNameLabel: {
+  splitAmount: {
+    minWidth: 64,
+    textAlign: 'right',
+  },
+  detailsLink: {
+    paddingTop: Spacing.one,
+    alignSelf: 'flex-start',
+  },
+  fab: {
+    position: 'absolute',
+    right: Spacing.four,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingVertical: 14,
+    paddingHorizontal: Spacing.four,
+    borderRadius: Radius.pill,
+    shadowColor: '#1C1A17',
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 5,
+  },
+  fabPlus: {
+    fontSize: 20,
+    lineHeight: 22,
+    fontWeight: '700',
+  },
+  fabText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  emptyCard: {
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingVertical: Spacing.five,
+    marginTop: Spacing.three,
+  },
+  emptyIcon: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.two,
+  },
+  emptyIconGlyph: {
+    fontSize: 36,
+  },
+  center: {
+    textAlign: 'center',
+  },
+  emptySub: {
+    maxWidth: 280,
+    marginBottom: Spacing.two,
+  },
+  plusCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: Spacing.two,
+  },
+  plusGlyph: {
+    fontSize: 28,
+    lineHeight: 30,
+    fontWeight: '400',
+  },
+  addMore: {
+    alignItems: 'center',
     paddingTop: Spacing.three,
   },
-  inviteButton: {
-    backgroundColor: '#6741d9',
+  addMoreCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  inviteMessage: {
-    textAlign: 'center',
+  addMorePlus: {
+    fontSize: 24,
+    lineHeight: 26,
+    fontWeight: '400',
+  },
+  pressed: {
+    opacity: 0.85,
   },
 });

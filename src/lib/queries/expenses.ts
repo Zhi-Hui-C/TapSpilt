@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { useSession } from '@/lib/auth-context';
+import type { Json } from '@/lib/database.types';
+import { parseAmountToCents } from '@/lib/money';
+import { ensureQuickGroup } from '@/lib/queries/groups';
+import { findMemberId, type Person } from '@/lib/quick-group';
+import type { ScannedReceipt } from '@/lib/receipt';
+import { splitByPercent, splitEqually, splitExact, type Split } from '@/lib/split';
+import { splitByItems } from '@/lib/split-items';
 import { supabase } from '@/lib/supabase';
-import type { Split } from '@/lib/split';
 
 /** Non-deleted expenses for a group, newest first, with their splits. */
 export function useExpenses(groupId: string | undefined) {
@@ -73,6 +80,26 @@ export function useAllBalances() {
  * splits are inserted in ONE transaction, so the database's balance check
  * validates them together.
  */
+/** Recent non-deleted expenses across all my groups (for the Home bills feed). */
+export function useRecentExpenses() {
+  return useQuery({
+    queryKey: ['expenses', 'all'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('expenses')
+        .select(
+          'id, group_id, description, amount_cents, currency, expense_date, created_at, group:groups(name, emoji)'
+        )
+        .is('deleted_at', null)
+        .order('expense_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 export function useCreateExpense(groupId: string) {
   const queryClient = useQueryClient();
 
@@ -83,6 +110,8 @@ export function useCreateExpense(groupId: string) {
       currency: string;
       paidByMemberId: string;
       splits: Split[];
+      /** optional scanned-receipt breakdown to store on the expense */
+      receipt?: ScannedReceipt | null;
     }) => {
       const { data, error } = await supabase.rpc('create_expense', {
         p_group_id: groupId,
@@ -96,10 +125,21 @@ export function useCreateExpense(groupId: string) {
         })),
       });
       if (error) throw error;
+
+      if (input.receipt && data) {
+        // Best-effort: the expense already exists, so don't fail the save if the
+        // receipt column isn't there yet (migration not applied).
+        const { error: receiptError } = await supabase
+          .from('expenses')
+          .update({ receipt: input.receipt as unknown as Json })
+          .eq('id', data as string);
+        if (receiptError) console.warn('Could not save receipt details:', receiptError.message);
+      }
+
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['expenses', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['expenses'] });
       queryClient.invalidateQueries({ queryKey: ['balances'] });
       queryClient.invalidateQueries({ queryKey: ['activity', groupId] });
     },
@@ -133,7 +173,7 @@ export function useUpdateExpense(groupId: string, expenseId: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expense', expenseId] });
-      queryClient.invalidateQueries({ queryKey: ['expenses', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['expenses'] });
       queryClient.invalidateQueries({ queryKey: ['balances'] });
       queryClient.invalidateQueries({ queryKey: ['activity', groupId] });
     },
@@ -150,9 +190,157 @@ export function useDeleteExpense(groupId: string) {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['expenses', groupId] });
+      queryClient.invalidateQueries({ queryKey: ['expenses'] });
       queryClient.invalidateQueries({ queryKey: ['balances'] });
       queryClient.invalidateQueries({ queryKey: ['activity', groupId] });
+    },
+  });
+}
+
+/**
+ * Seamless "quick bill": materialize the hidden group for these people AND
+ * create the expense in a single save. Splits are computed over the picked
+ * people, then mapped onto the seats the group ends up with.
+ */
+export function useCreateQuickBill() {
+  const queryClient = useQueryClient();
+  const { session } = useSession();
+
+  return useMutation({
+    mutationFn: async (input: {
+      /** Everyone in the split except me. */
+      people: Person[];
+      description: string;
+      amountCents: number;
+      currency: string;
+      /** 'me' or a person's key. */
+      paidByKey: string;
+      splitMode: 'equal' | 'exact' | 'percent';
+      /** exact = amount text, percent = percent text; keyed by 'me' or person.key. */
+      values?: Record<string, string>;
+    }) => {
+      const myUserId = session!.user.id;
+      const { groupId, members } = await ensureQuickGroup(myUserId, input.people);
+
+      const myMemberId = members.find((m) => m.linked_user_id === myUserId)?.id;
+      if (!myMemberId) throw new Error('Could not find your seat in the group.');
+
+      function memberIdForKey(key: string): string | undefined {
+        if (key === 'me') return myMemberId;
+        const person = input.people.find((p) => p.key === key);
+        return person ? findMemberId(members, person) : undefined;
+      }
+
+      const allKeys = ['me', ...input.people.map((p) => p.key)];
+
+      let splits: Split[];
+      if (input.splitMode === 'percent') {
+        const entries = allKeys
+          .map((k) => ({
+            memberId: memberIdForKey(k),
+            percent: parseFloat(input.values?.[k] || '0') || 0,
+          }))
+          .filter((e): e is { memberId: string; percent: number } => !!e.memberId && e.percent > 0);
+        splits = splitByPercent(input.amountCents, entries);
+      } else if (input.splitMode === 'exact') {
+        const entries = allKeys
+          .map((k) => ({
+            memberId: memberIdForKey(k),
+            amountCents: parseAmountToCents(input.values?.[k] || '0'),
+          }))
+          .filter((e): e is Split => !!e.memberId && e.amountCents !== null && e.amountCents > 0);
+        splits = splitExact(input.amountCents, entries);
+      } else {
+        const memberIds = allKeys
+          .map((k) => memberIdForKey(k))
+          .filter((x): x is string => !!x);
+        splits = splitEqually(input.amountCents, memberIds);
+      }
+
+      const paidByMemberId = memberIdForKey(input.paidByKey) ?? myMemberId;
+
+      const { data, error } = await supabase.rpc('create_expense', {
+        p_group_id: groupId,
+        p_description: input.description,
+        p_amount_cents: input.amountCents,
+        p_currency: input.currency,
+        p_paid_by: paidByMemberId,
+        p_splits: splits.map((s) => ({ member_id: s.memberId, amount_cents: s.amountCents })),
+      });
+      if (error) throw error;
+      return { groupId, expenseId: data as string };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+      queryClient.invalidateQueries({ queryKey: ['balances'] });
+      queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      queryClient.invalidateQueries({ queryKey: ['activity'] });
+    },
+  });
+}
+
+/**
+ * Itemized "who had what" bill. Same materialize-on-save shape as the quick
+ * bill, but the split comes from splitByItems: each item is divided among the
+ * people who shared it, then tax + tip go by how much each person ordered.
+ * Compute-only — the final per-person shares are stored as a normal expense
+ * (the item assignments themselves are not persisted).
+ */
+export function useCreateItemizedBill() {
+  const queryClient = useQueryClient();
+  const { session } = useSession();
+
+  return useMutation({
+    mutationFn: async (input: {
+      people: Person[];
+      description: string;
+      currency: string;
+      paidByKey: string;
+      taxCents: number;
+      tipCents: number;
+      /** each item's price + the person keys ('me' or person.key) who shared it */
+      items: { amountCents: number; memberKeys: string[] }[];
+    }) => {
+      const myUserId = session!.user.id;
+      const { groupId, members } = await ensureQuickGroup(myUserId, input.people);
+
+      const myMemberId = members.find((m) => m.linked_user_id === myUserId)?.id;
+      if (!myMemberId) throw new Error('Could not find your seat in the group.');
+
+      function memberIdForKey(key: string): string | undefined {
+        if (key === 'me') return myMemberId;
+        const person = input.people.find((p) => p.key === key);
+        return person ? findMemberId(members, person) : undefined;
+      }
+
+      const assignedItems = input.items.map((it) => ({
+        amountCents: it.amountCents,
+        memberIds: it.memberKeys
+          .map((k) => memberIdForKey(k))
+          .filter((x): x is string => !!x),
+      }));
+
+      const splits = splitByItems(assignedItems, input.taxCents, input.tipCents);
+      const amountCents =
+        input.items.reduce((s, it) => s + it.amountCents, 0) + input.taxCents + input.tipCents;
+      const paidByMemberId = memberIdForKey(input.paidByKey) ?? myMemberId;
+
+      const { data, error } = await supabase.rpc('create_expense', {
+        p_group_id: groupId,
+        p_description: input.description,
+        p_amount_cents: amountCents,
+        p_currency: input.currency,
+        p_paid_by: paidByMemberId,
+        p_splits: splits.map((s) => ({ member_id: s.memberId, amount_cents: s.amountCents })),
+      });
+      if (error) throw error;
+      return { groupId, expenseId: data as string };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+      queryClient.invalidateQueries({ queryKey: ['balances'] });
+      queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      queryClient.invalidateQueries({ queryKey: ['activity'] });
     },
   });
 }

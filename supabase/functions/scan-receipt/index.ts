@@ -1,11 +1,17 @@
 // scan-receipt — Supabase Edge Function (Deno)
 //
 // Receives a receipt photo (base64) from an authenticated user, sends it to
-// Claude's vision API, and returns structured line items + total. The
-// ANTHROPIC_API_KEY secret lives here on the server — it is NEVER shipped to
-// the app. JWT verification is on by default, so only signed-in users can call
-// this.
-import Anthropic from 'npm:@anthropic-ai/sdk';
+// Google Gemini's vision API, and returns structured line items + tax + tip +
+// total. The GEMINI_API_KEY secret lives here on the server — it is NEVER
+// shipped to the app. JWT verification is on by default, so only signed-in
+// users can call this.
+//
+// Uses the plain REST generateContent endpoint (no SDK). We ask for JSON via
+// responseMimeType and pin the exact shape in the prompt (rather than a strict
+// responseSchema, whose dialect varies between Gemini versions).
+//
+// Get a free key at https://aistudio.google.com/apikey and set it with:
+//   supabase secrets set GEMINI_API_KEY=...   (optionally GEMINI_MODEL=...)
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -13,36 +19,25 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-// Structured-output schema: Claude is constrained to return exactly this shape.
-const RECEIPT_SCHEMA = {
-  type: 'object',
-  properties: {
-    merchant: { type: 'string', description: 'Store or restaurant name, or empty string if unclear' },
-    expense_date: { type: 'string', description: 'Date on the receipt as YYYY-MM-DD, or empty string if not found' },
-    currency: { type: 'string', description: '3-letter ISO currency code, e.g. USD. Best guess if not printed.' },
-    total_cents: { type: 'integer', description: 'Grand total in integer minor units (dollars × 100)' },
-    category: {
-      type: 'string',
-      enum: ['food', 'groceries', 'transport', 'lodging', 'entertainment', 'shopping', 'utilities', 'general'],
-      description: 'Best-fit category',
-    },
-    line_items: {
-      type: 'array',
-      description: 'Individual purchased items (exclude tax/tip/subtotal lines)',
-      items: {
-        type: 'object',
-        properties: {
-          description: { type: 'string' },
-          amount_cents: { type: 'integer', description: 'Line price in integer minor units' },
-        },
-        required: ['description', 'amount_cents'],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ['merchant', 'expense_date', 'currency', 'total_cents', 'category', 'line_items'],
-  additionalProperties: false,
-} as const;
+// Default to a cheap, free-tier-friendly Flash model; override via GEMINI_MODEL.
+const MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash';
+
+const PROMPT = `You are a receipt parser. Return ONLY a JSON object with EXACTLY these keys:
+{
+  "merchant": string,            // store/restaurant name, or "" if unclear
+  "expense_date": string,        // "YYYY-MM-DD" or "" if not found
+  "currency": string,            // 3-letter ISO like "USD" (best guess)
+  "subtotal_cents": integer,     // items total before tax/tip
+  "tax_cents": integer,          // 0 if none
+  "tip_cents": integer,          // tip/gratuity, 0 if none
+  "total_cents": integer,        // grand total
+  "category": string,            // one of: food, groceries, transport, lodging, entertainment, shopping, utilities, general
+  "line_items": [ { "description": string, "amount_cents": integer } ]
+}
+Rules:
+- ALL money values are integer cents (multiply the printed amount by 100, e.g. $12.34 -> 1234).
+- line_items contains ONLY purchased items. Never put subtotal, tax, tip, or total rows in line_items.
+- If a field is unreadable, use "" for strings and 0 for numbers.`;
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -50,9 +45,9 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+    const apiKey = Deno.env.get('GEMINI_API_KEY');
     if (!apiKey) {
-      return json({ error: 'Server is missing ANTHROPIC_API_KEY' }, 500);
+      return json({ error: 'Server is missing GEMINI_API_KEY secret' }, 500);
     }
 
     const { image, mediaType } = await req.json();
@@ -60,46 +55,52 @@ Deno.serve(async (req: Request) => {
       return json({ error: 'Missing image (base64 string)' }, 400);
     }
 
-    const anthropic = new Anthropic({ apiKey });
-
-    const response = await anthropic.messages.create({
-      model: 'claude-opus-4-8',
-      max_tokens: 4096,
-      // No thinking: receipt extraction is a constrained vision task; keeping it
-      // off makes each scan fast and cheap.
-      output_config: { format: { type: 'json_schema', schema: RECEIPT_SCHEMA } },
-      messages: [
-        {
-          role: 'user',
-          content: [
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
             {
-              type: 'image',
-              source: {
-                type: 'base64',
-                media_type: (mediaType as string) ?? 'image/jpeg',
-                data: image,
-              },
-            },
-            {
-              type: 'text',
-              text:
-                'Extract the receipt details. Report ALL monetary values as integer cents ' +
-                '(multiply the printed amount by 100 — e.g. $12.34 becomes 1234). ' +
-                'Only include purchased items in line_items; do not include subtotal, tax, ' +
-                'tip, or total rows there. If a field is unreadable, use an empty string ' +
-                '(or 0 for amounts).',
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType: (mediaType as string) ?? 'image/jpeg', data: image } },
+                { text: PROMPT },
+              ],
             },
           ],
-        },
-      ],
-    });
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0,
+          },
+        }),
+      }
+    );
 
-    // With output_config.format the first text block is guaranteed-valid JSON.
-    const textBlock = response.content.find((b) => b.type === 'text');
-    if (!textBlock || textBlock.type !== 'text') {
-      return json({ error: 'No content returned from model' }, 502);
+    if (!res.ok) {
+      const detail = await res.text();
+      console.error('gemini error:', res.status, detail);
+      return json({ error: `Gemini ${res.status}: ${detail.slice(0, 400)}` }, 502);
     }
-    const parsed = JSON.parse(textBlock.text);
+
+    const data = await res.json();
+    const text: string = (data?.candidates?.[0]?.content?.parts ?? [])
+      .map((p: { text?: string }) => p.text ?? '')
+      .join('')
+      .trim();
+    if (!text) {
+      console.error('gemini: no text in response', JSON.stringify(data).slice(0, 800));
+      return json({ error: 'Model returned no content (possibly blocked or empty)' }, 502);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      console.error('gemini: non-JSON output', text.slice(0, 400));
+      return json({ error: 'Model did not return valid JSON' }, 502);
+    }
 
     return json({ receipt: parsed });
   } catch (err) {

@@ -11,7 +11,7 @@ export type Person = {
   userId: string | null;
 };
 
-type MemberLike = { id: string; display_name: string; linked_user_id: string | null };
+export type MemberLike = { id: string; display_name: string; linked_user_id: string | null };
 type GroupLike = { id: string; is_hidden: boolean; members: MemberLike[] };
 
 /** Everyone I've ever shared a group with, deduplicated. */
@@ -62,4 +62,18 @@ export function findQuickGroup(
 export function quickGroupName(people: Person[]): string {
   const name = people.map((p) => p.name).join(' & ');
   return name.length <= 80 ? name : `${name.slice(0, 77)}...`;
+}
+
+/**
+ * Once a quick group is materialized, map a picked Person back to their seat:
+ * linked people by user id, phantoms by case-insensitive name.
+ */
+export function findMemberId(members: MemberLike[], person: Person): string | undefined {
+  const match = members.find((m) =>
+    person.userId
+      ? m.linked_user_id === person.userId
+      : m.linked_user_id === null &&
+        m.display_name.trim().toLowerCase() === person.name.trim().toLowerCase()
+  );
+  return match?.id;
 }

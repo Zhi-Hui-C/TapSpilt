@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSession } from '@/lib/auth-context';
-import { findQuickGroup, quickGroupName, type Person } from '@/lib/quick-group';
+import { findQuickGroup, quickGroupName, type MemberLike, type Person } from '@/lib/quick-group';
 import { supabase } from '@/lib/supabase';
 
 /** All groups the signed-in user belongs to (RLS filters server-side). */
@@ -65,49 +65,46 @@ export function useCreateGroup() {
 
 /**
  * Quick expenses: find the hidden group for exactly these people, or create
- * one (with phantom seats for people who have no account).
+ * one (with phantom seats for people who have no account). Returns the group
+ * id plus its materialized members, so a caller can map picked people → seats
+ * and build splits in the same save.
  */
-export function useEnsureQuickGroup() {
-  const queryClient = useQueryClient();
-  const { session } = useSession();
+export async function ensureQuickGroup(
+  myUserId: string,
+  people: Person[]
+): Promise<{ groupId: string; members: MemberLike[] }> {
+  // fresh read: another device may have created a matching group
+  const { data: groups, error } = await supabase
+    .from('groups')
+    .select('id, is_hidden, members(id, display_name, linked_user_id)');
+  if (error) throw error;
 
-  return useMutation({
-    mutationFn: async (people: Person[]) => {
-      const myUserId = session!.user.id;
+  let groupId = findQuickGroup(groups ?? [], myUserId, people);
+  if (!groupId) {
+    const { data: group, error: groupError } = await supabase
+      .from('groups')
+      .insert({ name: quickGroupName(people), is_hidden: true, created_by: myUserId })
+      .select('id')
+      .single();
+    if (groupError) throw groupError;
+    const newGroupId = group.id;
 
-      // fresh read: another device may have created a matching group
-      const { data: groups, error } = await supabase
-        .from('groups')
-        .select('id, is_hidden, members(id, display_name, linked_user_id)');
-      if (error) throw error;
-
-      const existing = findQuickGroup(groups, myUserId, people);
-      if (existing) return existing;
-
-      const { data: group, error: groupError } = await supabase
-        .from('groups')
-        .insert({
-          name: quickGroupName(people),
-          is_hidden: true,
-          created_by: myUserId,
-        })
-        .select('id')
-        .single();
-      if (groupError) throw groupError;
-
-      const { error: membersError } = await supabase.from('members').insert(
-        people.map((p) => ({
-          group_id: group.id,
-          display_name: p.name,
-          linked_user_id: p.userId,
-        }))
+    const { error: membersError } = await supabase
+      .from('members')
+      .insert(
+        people.map((p) => ({ group_id: newGroupId, display_name: p.name, linked_user_id: p.userId }))
       );
-      if (membersError) throw membersError;
+    if (membersError) throw membersError;
+    groupId = newGroupId;
+  }
 
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      return group.id;
-    },
-  });
+  const { data: members, error: memberError } = await supabase
+    .from('members')
+    .select('id, display_name, linked_user_id')
+    .eq('group_id', groupId);
+  if (memberError) throw memberError;
+
+  return { groupId, members: members ?? [] };
 }
 
 /**

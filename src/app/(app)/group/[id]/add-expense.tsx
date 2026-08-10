@@ -1,50 +1,48 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
-import { FormError } from '@/components/form';
 import { ExpenseForm, type ExpenseFormInitial } from '@/components/expense-form';
+import { FormError } from '@/components/form';
+import { ReceiptReview } from '@/components/receipt-review';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { Card } from '@/components/ui/card';
+import { Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth-context';
 import { useCreateExpense } from '@/lib/queries/expenses';
 import { useGroup } from '@/lib/queries/groups';
-import { pickAndScanReceipt } from '@/lib/receipt';
+import { pickAndScanReceipt, type ScannedReceipt } from '@/lib/receipt';
 
 export default function AddExpenseScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const theme = useTheme();
   const { session } = useSession();
   const { data: group } = useGroup(id);
   const createExpense = useCreateExpense(id!);
 
   const [initial, setInitial] = useState<ExpenseFormInitial | undefined>(undefined);
+  const [scanned, setScanned] = useState<ScannedReceipt | null>(null);
   const [formKey, setFormKey] = useState(0);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
-  const [scanNote, setScanNote] = useState<string | null>(null);
 
   if (!group) return null;
 
   async function handleScan(source: 'camera' | 'library') {
     setScanError(null);
-    setScanNote(null);
     setScanning(true);
     try {
       const receipt = await pickAndScanReceipt(source);
-      if (!receipt) return; // user cancelled
+      if (!receipt) return; // cancelled
+      setScanned(receipt);
       setInitial({
         description: receipt.merchant || 'Receipt',
         amountText: (receipt.total_cents / 100).toFixed(2),
         paidBy: group!.members.find((m) => m.linked_user_id === session?.user.id)?.id ?? '',
       });
       setFormKey((k) => k + 1); // remount the form with the scanned values
-      setScanNote(
-        `Scanned ${receipt.merchant || 'receipt'} · ${receipt.line_items.length} item${
-          receipt.line_items.length === 1 ? '' : 's'
-        }. Check the amount before saving.`
-      );
     } catch (e) {
       setScanError(e instanceof Error ? e.message : 'Could not scan the receipt');
     } finally {
@@ -52,34 +50,46 @@ export default function AddExpenseScreen() {
     }
   }
 
-  const scanner = (
-    <ThemedView type="backgroundElement" style={styles.scanCard}>
-      <ThemedText type="smallBold">📷 Scan a receipt</ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">
-        Let Claude read the total and items from a photo.
-      </ThemedText>
-      <ThemedView type="backgroundElement" style={styles.scanButtons}>
-        <ScanButton label="Take photo" onPress={() => handleScan('camera')} disabled={scanning} />
-        <ScanButton
-          label="Choose photo"
-          onPress={() => handleScan('library')}
-          disabled={scanning}
-        />
-        {scanning && <ActivityIndicator />}
-      </ThemedView>
-      {scanNote && (
+  const topSlot = (
+    <>
+      <Card style={styles.scanCard}>
+        <ThemedText type="smallBold">📷 Scan a receipt</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          {scanNote}
+          Let AI read the items, tax and tip from a photo.
         </ThemedText>
+        <View style={styles.scanButtons}>
+          <Pressable
+            onPress={() => handleScan('camera')}
+            disabled={scanning}
+            style={[styles.scanButton, { borderColor: theme.border }]}>
+            <ThemedText type="small">Take photo</ThemedText>
+          </Pressable>
+          <Pressable
+            onPress={() => handleScan('library')}
+            disabled={scanning}
+            style={[styles.scanButton, { borderColor: theme.border }]}>
+            <ThemedText type="small">Choose photo</ThemedText>
+          </Pressable>
+          {scanning && <ActivityIndicator color={theme.accent} />}
+        </View>
+        <FormError message={scanError} />
+      </Card>
+
+      {scanned && (
+        <>
+          <ThemedText type="small" themeColor="textSecondary">
+            AI filled this in — check it, choose how to split, and save.
+          </ThemedText>
+          <ReceiptReview receipt={scanned} currency={group.default_currency} />
+        </>
       )}
-      <FormError message={scanError} />
-    </ThemedView>
+    </>
   );
 
   return (
     <ExpenseForm
       key={formKey}
-      topSlot={scanner}
+      topSlot={topSlot}
       initial={initial}
       members={group.members.map((m) => ({
         id: m.id,
@@ -88,44 +98,22 @@ export default function AddExpenseScreen() {
       }))}
       currency={group.default_currency}
       submitLabel="Save"
-      pending={createExpense.isPending}
+      pending={createExpense.isPending || createExpense.isSuccess}
       onSubmit={async (values) => {
         await createExpense.mutateAsync({
           ...values,
           currency: group.default_currency,
+          receipt: scanned,
         });
-        router.back();
+        if (router.canGoBack()) router.back();
+        else router.replace(`/group/${group.id}`);
       }}
     />
   );
 }
 
-function ScanButton({
-  label,
-  onPress,
-  disabled,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable onPress={onPress} disabled={disabled}>
-      {({ pressed }) => (
-        <ThemedView
-          type={pressed ? 'backgroundSelected' : 'background'}
-          style={styles.scanButton}>
-          <ThemedText type="small">{label}</ThemedText>
-        </ThemedView>
-      )}
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   scanCard: {
-    borderRadius: Spacing.three,
-    padding: Spacing.three,
     gap: Spacing.two,
   },
   scanButtons: {
@@ -133,10 +121,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     flexWrap: 'wrap',
+    paddingTop: Spacing.one,
   },
   scanButton: {
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.four,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
   },
 });

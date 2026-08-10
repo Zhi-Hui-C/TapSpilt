@@ -1,14 +1,17 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { FormError, PrimaryButton, ThemedTextInput } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { Avatar } from '@/components/ui/avatar';
+import { Card } from '@/components/ui/card';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { useSession } from '@/lib/auth-context';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents, parseAmountToCents } from '@/lib/money';
-import { useSession } from '@/lib/auth-context';
 import { buildPaymentLinks } from '@/lib/payments';
 import { useBalances } from '@/lib/queries/expenses';
 import { useGroup } from '@/lib/queries/groups';
@@ -17,6 +20,7 @@ import { simplifyDebts } from '@/lib/simplify';
 
 export default function SettleScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const theme = useTheme();
   const { session } = useSession();
   const { data: group } = useGroup(id);
   const { data: balances } = useBalances(id);
@@ -26,6 +30,7 @@ export default function SettleScreen() {
   const [fromMember, setFromMember] = useState<string | null>(null);
   const [toMember, setToMember] = useState<string | null>(null);
   const [amountText, setAmountText] = useState('');
+  const [showCustom, setShowCustom] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const suggestions = useMemo(() => {
@@ -42,11 +47,12 @@ export default function SettleScreen() {
   if (!group) {
     return (
       <ThemedView style={styles.loading}>
-        <ActivityIndicator />
+        <ActivityIndicator color={theme.accent} />
       </ThemedView>
     );
   }
 
+  const myMemberId = group.members.find((m) => m.linked_user_id === session?.user.id)?.id;
   const memberName = (memberId: string | null) =>
     group.members.find((m) => m.id === memberId)?.display_name ?? '?';
 
@@ -72,130 +78,159 @@ export default function SettleScreen() {
     }
   }
 
+  async function payAndRecord(url: string, from: string, to: string, amountCents: number) {
+    await Linking.openURL(url);
+    // when they come back from the payment app, offer to record it
+    await record(from, to, amountCents);
+  }
+
   const manualAmount = parseAmountToCents(amountText);
 
   return (
     <ThemedView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <ThemedText type="smallBold" themeColor="textSecondary">
+        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
           SUGGESTED PAYMENTS
         </ThemedText>
-        {suggestions.length === 0 && (
-          <ThemedText themeColor="textSecondary">
-            🎉 Everyone is settled up — nothing owed.
-          </ThemedText>
-        )}
-        {suggestions.map((s, idx) => {
-          const myMemberId = group.members.find((m) => m.linked_user_id === session?.user.id)?.id;
-          const iAmPayer = s.fromMemberId === myMemberId;
-          const receiver = group.members.find((m) => m.id === s.toMemberId);
-          const payLinks = iAmPayer
-            ? buildPaymentLinks(
-                receiver?.profile ?? null,
-                s.amountCents,
-                `BillSplitter: ${group.name}`
-              )
-            : [];
-          return (
-            <ThemedView key={idx} type="backgroundElement" style={styles.suggestionCard}>
-              <ThemedView type="backgroundElement" style={styles.suggestionRow}>
-                <ThemedText style={styles.suggestionText}>
-                  {memberName(s.fromMemberId)} → {memberName(s.toMemberId)}
-                </ThemedText>
-                <ThemedText>{formatCents(s.amountCents, group.default_currency)}</ThemedText>
+
+        {suggestions.length === 0 ? (
+          <Card style={styles.settledCard}>
+            <ThemedText style={styles.settledEmoji}>🎉</ThemedText>
+            <ThemedText themeColor="textSecondary" style={styles.center}>
+              Everyone&apos;s settled up — nothing owed.
+            </ThemedText>
+          </Card>
+        ) : (
+          suggestions.map((s, idx) => {
+            const iAmPayer = s.fromMemberId === myMemberId;
+            const iAmReceiver = s.toMemberId === myMemberId;
+            const receiver = group.members.find((m) => m.id === s.toMemberId);
+            const fromName = memberName(s.fromMemberId);
+            const toName = memberName(s.toMemberId);
+            const payLinks = iAmPayer
+              ? buildPaymentLinks(receiver?.profile ?? null, s.amountCents, `BillSplitter: ${group.name}`)
+              : [];
+            const title = iAmPayer ? `Pay ${toName}` : iAmReceiver ? `${fromName} owes you` : `${fromName} → ${toName}`;
+            return (
+              <Card key={idx} style={styles.suggestion}>
+                <View style={styles.suggestionTop}>
+                  <Avatar name={iAmPayer ? toName : fromName} size={40} />
+                  <View style={styles.suggestionInfo}>
+                    <ThemedText numberOfLines={1}>{title}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                      {fromName} → {toName}
+                    </ThemedText>
+                  </View>
+                  <ThemedText type="smallBold">
+                    {formatCents(s.amountCents, group.default_currency)}
+                  </ThemedText>
+                </View>
+
+                {payLinks.length > 0 && (
+                  <View style={styles.payRow}>
+                    {payLinks.map((link) => (
+                      <Pressable
+                        key={link.label}
+                        onPress={() =>
+                          payAndRecord(link.url, s.fromMemberId, s.toMemberId, s.amountCents)
+                        }>
+                        <View style={[styles.payChip, { borderColor: theme.accent }]}>
+                          <ThemedText type="small" style={{ color: theme.accent }}>
+                            Pay with {link.label}
+                          </ThemedText>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+
                 <PrimaryButton
-                  title="Record"
+                  title={iAmReceiver ? 'Record payment' : 'Mark as paid'}
                   loading={createSettlement.isPending}
                   onPress={() => record(s.fromMemberId, s.toMemberId, s.amountCents)}
-                  style={styles.recordButton}
                 />
-              </ThemedView>
-              {payLinks.length > 0 && (
-                <ThemedView type="backgroundElement" style={styles.payRow}>
-                  {payLinks.map((link) => (
-                    <Pressable
-                      key={link.label}
-                      onPress={async () => {
-                        await Linking.openURL(link.url);
-                        // After they come back from the payment app, offer to record it.
-                        await record(s.fromMemberId, s.toMemberId, s.amountCents);
-                      }}>
-                      <ThemedView type="backgroundSelected" style={styles.payChip}>
-                        <ThemedText type="small">Pay with {link.label}</ThemedText>
-                      </ThemedView>
-                    </Pressable>
-                  ))}
-                </ThemedView>
-              )}
-            </ThemedView>
-          );
-        })}
+              </Card>
+            );
+          })
+        )}
 
-        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
-          RECORD A CUSTOM PAYMENT
-        </ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">
-          Who paid?
-        </ThemedText>
-        <ThemedView style={styles.chipRow}>
-          {group.members.map((m) => (
-            <Chip
-              key={m.id}
-              label={m.display_name}
-              selected={fromMember === m.id}
-              onPress={() => setFromMember(m.id)}
-            />
-          ))}
-        </ThemedView>
-        <ThemedText type="small" themeColor="textSecondary">
-          Who received?
-        </ThemedText>
-        <ThemedView style={styles.chipRow}>
-          {group.members.map((m) => (
-            <Chip
-              key={m.id}
-              label={m.display_name}
-              selected={toMember === m.id}
-              onPress={() => setToMember(m.id)}
-            />
-          ))}
-        </ThemedView>
-        <ThemedTextInput
-          placeholder={`Amount (${group.default_currency})`}
-          value={amountText}
-          onChangeText={setAmountText}
-          keyboardType="decimal-pad"
-          inputMode="decimal"
-        />
         <FormError message={error} />
-        <PrimaryButton
-          title="Record payment"
-          loading={createSettlement.isPending}
-          disabled={
-            !fromMember || !toMember || fromMember === toMember || manualAmount === null
-          }
-          onPress={() => record(fromMember!, toMember!, manualAmount!)}
-        />
-        {fromMember && toMember && fromMember === toMember && (
-          <ThemedText type="small" themeColor="textSecondary">
-            Payer and receiver must be different people.
+
+        <Pressable onPress={() => setShowCustom((v) => !v)} style={styles.customToggle}>
+          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
+            RECORD A CUSTOM PAYMENT
           </ThemedText>
+          <ThemedText type="small" style={{ color: theme.accent }}>
+            {showCustom ? 'Hide' : 'Add'}
+          </ThemedText>
+        </Pressable>
+
+        {showCustom && (
+          <Card style={styles.customCard}>
+            <ThemedText type="small" themeColor="textSecondary">
+              Who paid?
+            </ThemedText>
+            <View style={styles.chipRow}>
+              {group.members.map((m) => (
+                <MemberChip
+                  key={m.id}
+                  name={m.display_name}
+                  selected={fromMember === m.id}
+                  onPress={() => setFromMember(m.id)}
+                />
+              ))}
+            </View>
+            <ThemedText type="small" themeColor="textSecondary">
+              Who received?
+            </ThemedText>
+            <View style={styles.chipRow}>
+              {group.members.map((m) => (
+                <MemberChip
+                  key={m.id}
+                  name={m.display_name}
+                  selected={toMember === m.id}
+                  onPress={() => setToMember(m.id)}
+                />
+              ))}
+            </View>
+            <ThemedTextInput
+              placeholder={`Amount (${group.default_currency})`}
+              value={amountText}
+              onChangeText={setAmountText}
+              keyboardType="decimal-pad"
+              inputMode="decimal"
+            />
+            {fromMember && toMember && fromMember === toMember && (
+              <ThemedText type="small" themeColor="textSecondary">
+                Payer and receiver must be different people.
+              </ThemedText>
+            )}
+            <PrimaryButton
+              title="Record payment"
+              loading={createSettlement.isPending}
+              disabled={!fromMember || !toMember || fromMember === toMember || manualAmount === null}
+              onPress={() => record(fromMember!, toMember!, manualAmount!)}
+            />
+          </Card>
         )}
 
         {settlements && settlements.length > 0 && (
           <>
-            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
               PAST PAYMENTS
             </ThemedText>
             {settlements.map((s) => (
-              <ThemedView key={s.id} type="backgroundElement" style={styles.historyRow}>
-                <ThemedText type="small">
-                  {memberName(s.from_member)} paid {memberName(s.to_member)}
-                </ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {formatCents(s.amount_cents, s.currency)}
-                </ThemedText>
-              </ThemedView>
+              <Card key={s.id} style={styles.historyRow}>
+                <View style={styles.historyInner}>
+                  <Avatar name={memberName(s.from_member)} size={32} />
+                  <ThemedText type="small" style={styles.historyText} numberOfLines={1}>
+                    {memberName(s.from_member)} paid {memberName(s.to_member)}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {formatCents(s.amount_cents, s.currency)}
+                  </ThemedText>
+                </View>
+              </Card>
             ))}
           </>
         )}
@@ -204,22 +239,31 @@ export default function SettleScreen() {
   );
 }
 
-function Chip({
-  label,
+function MemberChip({
+  name,
   selected,
   onPress,
 }: {
-  label: string;
+  name: string;
   selected: boolean;
   onPress: () => void;
 }) {
+  const theme = useTheme();
   return (
     <Pressable onPress={onPress}>
-      <ThemedView type={selected ? 'backgroundSelected' : 'backgroundElement'} style={styles.chip}>
+      <View
+        style={[
+          styles.memberChip,
+          {
+            borderColor: selected ? theme.accent : theme.border,
+            backgroundColor: selected ? theme.backgroundSelected : theme.backgroundElement,
+          },
+        ]}>
+        <Avatar name={name} size={22} />
         <ThemedText type="small" themeColor={selected ? 'text' : 'textSecondary'}>
-          {label}
+          {name}
         </ThemedText>
-      </ThemedView>
+      </View>
     </Pressable>
   );
 }
@@ -243,15 +287,32 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.four,
     gap: Spacing.two,
   },
-  suggestionCard: {
-    borderRadius: Spacing.three,
-    padding: Spacing.three,
-    gap: Spacing.two,
+  eyebrow: {
+    letterSpacing: 1,
+    paddingTop: Spacing.two,
   },
-  suggestionRow: {
+  settledCard: {
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingVertical: Spacing.five,
+  },
+  settledEmoji: {
+    fontSize: 34,
+  },
+  center: {
+    textAlign: 'center',
+  },
+  suggestion: {
+    gap: Spacing.three,
+  },
+  suggestionTop: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
+  },
+  suggestionInfo: {
+    flex: 1,
+    gap: Spacing.half,
   },
   payRow: {
     flexDirection: 'row',
@@ -259,35 +320,43 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   payChip: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.four,
-  },
-  suggestionText: {
-    flex: 1,
-  },
-  recordButton: {
-    alignSelf: 'auto',
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.three,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
   },
-  sectionLabel: {
-    paddingTop: Spacing.four,
+  customToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  customCard: {
+    gap: Spacing.two,
   },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.two,
   },
-  chip: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.four,
+  memberChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingVertical: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
   },
   historyRow: {
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+  },
+  historyInner: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    padding: Spacing.three,
-    borderRadius: Spacing.three,
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  historyText: {
+    flex: 1,
   },
 });
