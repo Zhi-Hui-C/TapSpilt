@@ -32,6 +32,8 @@ type Props = {
   inviteMessage?: string | null;
   onRemove: (memberId: string, name: string) => void;
   removeError?: string | null;
+  /** Host-only: when false, the member row is read-only (no Edit / add / invite). */
+  canManage?: boolean;
 };
 
 export function MembersSection({
@@ -47,6 +49,7 @@ export function MembersSection({
   inviteMessage,
   onRemove,
   removeError,
+  canManage = true,
 }: Props) {
   const theme = useTheme();
   const [name, setName] = useState('');
@@ -76,7 +79,9 @@ export function MembersSection({
           </ThemedText>
           <ThemedText>{members.length} total</ThemedText>
         </View>
-        <TextButton title={editMode ? 'Done' : 'Edit'} onPress={() => setEditMode((e) => !e)} />
+        {canManage && (
+          <TextButton title={editMode ? 'Done' : 'Edit'} onPress={() => setEditMode((e) => !e)} />
+        )}
       </View>
 
       <ScrollView
@@ -120,23 +125,25 @@ export function MembersSection({
           );
         })}
 
-        <Pressable
-          onPress={() => setAddOpen((o) => !o)}
-          style={styles.col}
-          accessibilityLabel="Add or invite a member">
-          <ThemedText type="small" style={styles.name}>
-            {' '}
-          </ThemedText>
-          <View style={[styles.addCircle, { borderColor: theme.accent }]}>
-            <Text style={[styles.addPlus, { color: theme.accent }]}>+</Text>
-          </View>
-          <ThemedText type="small" themeColor="textSecondary">
-            Add
-          </ThemedText>
-        </Pressable>
+        {canManage && (
+          <Pressable
+            onPress={() => setAddOpen((o) => !o)}
+            style={styles.col}
+            accessibilityLabel="Add or invite a member">
+            <ThemedText type="small" style={styles.name}>
+              {' '}
+            </ThemedText>
+            <View style={[styles.addCircle, { borderColor: theme.accent }]}>
+              <Text style={[styles.addPlus, { color: theme.accent }]}>+</Text>
+            </View>
+            <ThemedText type="small" themeColor="textSecondary">
+              Add
+            </ThemedText>
+          </Pressable>
+        )}
       </ScrollView>
 
-      {addOpen && (
+      {canManage && addOpen && (
         <View style={[styles.addPanel, { borderTopColor: theme.border }]}>
           <View style={styles.addRow}>
             <ThemedTextInput

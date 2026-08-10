@@ -89,8 +89,9 @@ export default function GroupScreen() {
     if (b.member_id) balancesByMember[b.member_id] = b.balance_cents ?? 0;
   }
 
-  const myMemberId =
-    group.members.find((m) => m.linked_user_id === session?.user.id)?.id ?? null;
+  const myMember = group.members.find((m) => m.linked_user_id === session?.user.id);
+  const myMemberId = myMember?.id ?? null;
+  const isHost = myMember?.role === 'admin';
   const memberName = (memberId: string | null) =>
     group.members.find((m) => m.id === memberId)?.display_name ?? '?';
   const hasExpenses = (expenses?.length ?? 0) > 0;
@@ -108,6 +109,15 @@ export default function GroupScreen() {
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={
             <>
+              {session?.user.is_anonymous && (
+                <Card onPress={() => router.push('/account')} style={styles.guestBanner}>
+                  <ThemedText type="smallBold">Save your spot 🔐</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    You&apos;re a guest on this device. Add a login so you can get back to this
+                    group from any device — and never lose your history.
+                  </ThemedText>
+                </Card>
+              )}
               <MembersSection
                 members={group.members}
                 balancesByMember={balancesByMember}
@@ -121,6 +131,7 @@ export default function GroupScreen() {
                 inviteMessage={inviteMessage}
                 onRemove={handleRemoveMember}
                 removeError={removeError}
+                canManage={isHost}
               />
 
               {hasExpenses &&
@@ -314,6 +325,10 @@ const styles = StyleSheet.create({
   list: {
     gap: Spacing.two,
     paddingBottom: Spacing.six,
+  },
+  guestBanner: {
+    gap: Spacing.one,
+    marginBottom: Spacing.three,
   },
   sectionLabel: {
     paddingTop: Spacing.four,

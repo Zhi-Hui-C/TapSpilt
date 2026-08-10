@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/card';
 import { StatusPill } from '@/components/ui/status-pill';
 import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useSession } from '@/lib/auth-context';
 import { billStatus, shareState } from '@/lib/bill-status';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
@@ -25,6 +26,7 @@ export default function ExpenseDetailScreen() {
   const { data: group } = useGroup(id);
   const { data: expense, isLoading } = useExpense(expenseId);
   const { data: balances } = useBalances(id);
+  const { session } = useSession();
   const deleteExpense = useDeleteExpense(id!);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -64,6 +66,8 @@ export default function ExpenseDetailScreen() {
     expense.paid_by,
     balancesByMember
   );
+  const isHost =
+    group.members.find((m) => m.linked_user_id === session?.user.id)?.role === 'admin';
 
   return (
     <ThemedView style={styles.container}>
@@ -131,25 +135,27 @@ export default function ExpenseDetailScreen() {
           </Card>
         ) : null}
 
-        <View style={styles.actions}>
-          <PrimaryButton
-            title="Edit"
-            onPress={() => router.push(`/group/${id}/expense/${expenseId}/edit`)}
-          />
-          <Pressable
-            onPress={handleDelete}
-            disabled={deleteExpense.isPending}
-            style={({ pressed }) => [
-              styles.deleteBtn,
-              { borderColor: theme.negative },
-              pressed && styles.pressed,
-            ]}>
-            <ThemedText type="smallBold" style={{ color: theme.negative }}>
-              {deleteExpense.isPending ? 'Deleting…' : 'Delete expense'}
-            </ThemedText>
-          </Pressable>
-          <FormError message={deleteError} />
-        </View>
+        {isHost && (
+          <View style={styles.actions}>
+            <PrimaryButton
+              title="Edit"
+              onPress={() => router.push(`/group/${id}/expense/${expenseId}/edit`)}
+            />
+            <Pressable
+              onPress={handleDelete}
+              disabled={deleteExpense.isPending}
+              style={({ pressed }) => [
+                styles.deleteBtn,
+                { borderColor: theme.negative },
+                pressed && styles.pressed,
+              ]}>
+              <ThemedText type="smallBold" style={{ color: theme.negative }}>
+                {deleteExpense.isPending ? 'Deleting…' : 'Delete expense'}
+              </ThemedText>
+            </Pressable>
+            <FormError message={deleteError} />
+          </View>
+        )}
       </ScrollView>
     </ThemedView>
   );

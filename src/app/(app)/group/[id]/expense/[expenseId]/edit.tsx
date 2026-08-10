@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ActivityIndicator, StyleSheet } from 'react-native';
 
 import { ExpenseForm } from '@/components/expense-form';
+import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { useSession } from '@/lib/auth-context';
 import { useExpense, useUpdateExpense } from '@/lib/queries/expenses';
@@ -19,6 +20,16 @@ export default function EditExpenseScreen() {
     return (
       <ThemedView style={styles.loading}>
         <ActivityIndicator />
+      </ThemedView>
+    );
+  }
+
+  const isHost =
+    group.members.find((m) => m.linked_user_id === session?.user.id)?.role === 'admin';
+  if (!isHost) {
+    return (
+      <ThemedView style={styles.loading}>
+        <ThemedText themeColor="textSecondary">Only the host can edit expenses.</ThemedText>
       </ThemedView>
     );
   }

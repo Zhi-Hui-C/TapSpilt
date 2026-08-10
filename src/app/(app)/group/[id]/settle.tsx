@@ -53,6 +53,10 @@ export default function SettleScreen() {
   }
 
   const myMemberId = group.members.find((m) => m.linked_user_id === session?.user.id)?.id;
+  const isHost =
+    group.members.find((m) => m.linked_user_id === session?.user.id)?.role === 'admin';
+  // Guests only ever see (and pay) what THEY owe.
+  const myDebts = suggestions.filter((s) => s.fromMemberId === myMemberId);
   const memberName = (memberId: string | null) =>
     group.members.find((m) => m.id === memberId)?.display_name ?? '?';
 
@@ -89,19 +93,87 @@ export default function SettleScreen() {
   return (
     <ThemedView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
-          SUGGESTED PAYMENTS
-        </ThemedText>
-
-        {suggestions.length === 0 ? (
-          <Card style={styles.settledCard}>
-            <ThemedText style={styles.settledEmoji}>🎉</ThemedText>
-            <ThemedText themeColor="textSecondary" style={styles.center}>
-              Everyone&apos;s settled up — nothing owed.
+        {!isHost && (
+          <>
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
+              YOU OWE
             </ThemedText>
-          </Card>
-        ) : (
-          suggestions.map((s, idx) => {
+            {myDebts.length === 0 ? (
+              <Card style={styles.settledCard}>
+                <ThemedText style={styles.settledEmoji}>🎉</ThemedText>
+                <ThemedText themeColor="textSecondary" style={styles.center}>
+                  You&apos;re all settled up — you don&apos;t owe anyone.
+                </ThemedText>
+              </Card>
+            ) : (
+              myDebts.map((s, idx) => {
+                const receiver = group.members.find((m) => m.id === s.toMemberId);
+                const toName = memberName(s.toMemberId);
+                const payLinks = buildPaymentLinks(
+                  receiver?.profile ?? null,
+                  s.amountCents,
+                  `BillSplitter: ${group.name}`
+                );
+                return (
+                  <Card key={idx} style={styles.suggestion}>
+                    <View style={styles.suggestionTop}>
+                      <Avatar name={toName} size={40} />
+                      <View style={styles.suggestionInfo}>
+                        <ThemedText numberOfLines={1}>Pay {toName}</ThemedText>
+                        <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                          you owe {formatCents(s.amountCents, group.default_currency)}
+                        </ThemedText>
+                      </View>
+                      <ThemedText type="smallBold">
+                        {formatCents(s.amountCents, group.default_currency)}
+                      </ThemedText>
+                    </View>
+
+                    {payLinks.length > 0 ? (
+                      <View style={styles.payRow}>
+                        {payLinks.map((link) => (
+                          <Pressable key={link.label} onPress={() => Linking.openURL(link.url)}>
+                            <View style={[styles.payChip, { borderColor: theme.accent }]}>
+                              <ThemedText type="small" style={{ color: theme.accent }}>
+                                Pay with {link.label}
+                              </ThemedText>
+                            </View>
+                          </Pressable>
+                        ))}
+                      </View>
+                    ) : (
+                      <ThemedText type="small" themeColor="textSecondary">
+                        Ask {toName} how they&apos;d like to be paid.
+                      </ThemedText>
+                    )}
+                  </Card>
+                );
+              })
+            )}
+            {myDebts.length > 0 && (
+              <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
+                Sent it? The host marks it settled once it arrives.
+              </ThemedText>
+            )}
+          </>
+        )}
+
+        {isHost && (
+          <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
+            SUGGESTED PAYMENTS
+          </ThemedText>
+        )}
+
+        {isHost &&
+          (suggestions.length === 0 ? (
+            <Card style={styles.settledCard}>
+              <ThemedText style={styles.settledEmoji}>🎉</ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.center}>
+                Everyone&apos;s settled up — nothing owed.
+              </ThemedText>
+            </Card>
+          ) : (
+            suggestions.map((s, idx) => {
             const iAmPayer = s.fromMemberId === myMemberId;
             const iAmReceiver = s.toMemberId === myMemberId;
             const receiver = group.members.find((m) => m.id === s.toMemberId);
@@ -152,11 +224,13 @@ export default function SettleScreen() {
               </Card>
             );
           })
-        )}
+          ))}
 
-        <FormError message={error} />
+        {isHost && (
+          <>
+            <FormError message={error} />
 
-        <Pressable onPress={() => setShowCustom((v) => !v)} style={styles.customToggle}>
+            <Pressable onPress={() => setShowCustom((v) => !v)} style={styles.customToggle}>
           <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
             RECORD A CUSTOM PAYMENT
           </ThemedText>
@@ -212,6 +286,8 @@ export default function SettleScreen() {
               onPress={() => record(fromMember!, toMember!, manualAmount!)}
             />
           </Card>
+        )}
+          </>
         )}
 
         {settlements && settlements.length > 0 && (
