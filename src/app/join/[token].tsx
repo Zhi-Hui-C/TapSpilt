@@ -89,14 +89,26 @@ export default function JoinScreen() {
   }
 
   const needsChoice = !isSeatInvite && openSeats.length > 0;
-  const canJoin = !!name.trim() && (!needsChoice || choice !== null);
+  const isNewChoice = choice === NEW_SEAT;
+  // Once a real seat is picked we join AS that seat (its name) — the name box is
+  // only for a seat invite or a genuinely new person, so seat vs name can't clash.
+  const showNameInput = isSeatInvite || !needsChoice || isNewChoice;
+  // Steer a "new" joiner back to their existing seat instead of duplicating it.
+  const duplicateSeat = isNewChoice
+    ? openSeats.find(
+        (s) => s.display_name.trim().toLowerCase() === name.trim().toLowerCase() && !!name.trim()
+      )
+    : undefined;
+  const canJoin = needsChoice
+    ? choice !== null && (!isNewChoice || !!name.trim())
+    : !!name.trim();
 
-  const seatStatus = (balanceCents: number) =>
+  const seatStatus = (balanceCents: number): { text: string; color: string } =>
     balanceCents < 0
-      ? `owes ${formatCents(-balanceCents, currency)}`
+      ? { text: `owes ${formatCents(-balanceCents, currency)}`, color: theme.negative }
       : balanceCents > 0
-        ? `is owed ${formatCents(balanceCents, currency)}`
-        : 'no expenses yet';
+        ? { text: `is owed ${formatCents(balanceCents, currency)}`, color: theme.positive }
+        : { text: 'all settled', color: theme.textSecondary };
 
   return (
     <ThemedView style={styles.container}>
@@ -112,13 +124,6 @@ export default function JoinScreen() {
           </ThemedText>
         </View>
 
-        <ThemedTextInput
-          placeholder="Your name (how the group sees you)"
-          autoComplete="name"
-          value={name}
-          onChangeText={setName}
-        />
-
         {needsChoice && (
           <>
             <ThemedText type="smallBold" themeColor="textSecondary" style={styles.label}>
@@ -126,17 +131,21 @@ export default function JoinScreen() {
             </ThemedText>
             {openSeats.map((seat) => {
               const selected = choice === seat.member_id;
+              const status = seatStatus(seat.balance_cents ?? 0);
               return (
                 <Card
                   key={seat.member_id}
-                  onPress={() => setChoice(seat.member_id)}
+                  onPress={() => {
+                    setChoice(seat.member_id);
+                    setName(seat.display_name);
+                  }}
                   style={StyleSheet.flatten([styles.seat, selected && { borderColor: theme.accent }])}>
                   <View style={styles.seatInner}>
-                    <Avatar name={seat.display_name} size={36} />
+                    <Avatar name={seat.display_name} size={40} />
                     <View style={styles.seatInfo}>
                       <ThemedText numberOfLines={1}>{seat.display_name}</ThemedText>
-                      <ThemedText type="small" themeColor="textSecondary">
-                        {seatStatus(seat.balance_cents ?? 0)}
+                      <ThemedText type="small" style={{ color: status.color }}>
+                        {status.text}
                       </ThemedText>
                     </View>
                     {selected && (
@@ -148,21 +157,28 @@ export default function JoinScreen() {
                 </Card>
               );
             })}
+
+            <ThemedText type="small" themeColor="textSecondary" style={styles.orLine}>
+              Not one of them?
+            </ThemedText>
             <Card
-              onPress={() => setChoice(NEW_SEAT)}
+              onPress={() => {
+                setChoice(NEW_SEAT);
+                setName('');
+              }}
               style={StyleSheet.flatten([
                 styles.seat,
-                choice === NEW_SEAT && { borderColor: theme.accent },
+                isNewChoice && { borderColor: theme.accent },
               ])}>
               <View style={styles.seatInner}>
-                <Avatar name={name || 'New'} size={36} />
+                <Avatar name={name || '+'} size={40} />
                 <View style={styles.seatInfo}>
-                  <ThemedText>I&apos;m someone new</ThemedText>
+                  <ThemedText>I&apos;m not on the list</ThemedText>
                   <ThemedText type="small" themeColor="textSecondary">
-                    not one of these
+                    join as a new person
                   </ThemedText>
                 </View>
-                {choice === NEW_SEAT && (
+                {isNewChoice && (
                   <ThemedText type="smallBold" style={{ color: theme.accent }}>
                     ✓
                   </ThemedText>
@@ -172,9 +188,26 @@ export default function JoinScreen() {
           </>
         )}
 
+        {showNameInput && (
+          <>
+            <ThemedTextInput
+              placeholder={isNewChoice ? 'Your name' : 'Your name (how the group sees you)'}
+              autoComplete="name"
+              value={name}
+              onChangeText={setName}
+            />
+            {duplicateSeat && (
+              <ThemedText type="small" style={{ color: theme.negative }}>
+                There&apos;s already a spot for “{duplicateSeat.display_name}” above — pick it
+                instead of adding a duplicate.
+              </ThemedText>
+            )}
+          </>
+        )}
+
         <FormError message={error} />
         <PrimaryButton
-          title="Join group"
+          title={needsChoice && choice && !isNewChoice ? `Join as ${name}` : 'Join group'}
           loading={joining || claim.isPending}
           disabled={!canJoin}
           onPress={handleAccept}
@@ -232,6 +265,9 @@ const styles = StyleSheet.create({
   label: {
     letterSpacing: 1,
     paddingTop: Spacing.one,
+  },
+  orLine: {
+    paddingTop: Spacing.two,
   },
   seat: {
     paddingVertical: Spacing.two,
