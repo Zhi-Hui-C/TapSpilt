@@ -197,6 +197,74 @@ export function useDeleteExpense(groupId: string) {
 }
 
 /**
+ * "New bill" flow: create a fresh VISIBLE group and its first expense in one
+ * save. The bill starts split across just you (you fronted it) — you add people
+ * in the group afterward and re-split via Edit. Returns the new group + expense.
+ */
+export function useCreateBill() {
+  const queryClient = useQueryClient();
+  const { session } = useSession();
+
+  return useMutation({
+    mutationFn: async (input: {
+      /** group name (usually the bill's description / merchant) */
+      name: string;
+      description: string;
+      amountCents: number;
+      currency: string;
+      receipt?: ScannedReceipt | null;
+    }) => {
+      const myUserId = session!.user.id;
+
+      const { data: group, error: groupError } = await supabase
+        .from('groups')
+        .insert({
+          name: input.name.trim().slice(0, 80) || 'New bill',
+          created_by: myUserId,
+          default_currency: input.currency,
+        })
+        .select('id')
+        .single();
+      if (groupError) throw groupError;
+
+      // handle_new_group seats the creator as an admin member — find that seat.
+      const { data: members, error: membersError } = await supabase
+        .from('members')
+        .select('id, linked_user_id')
+        .eq('group_id', group.id);
+      if (membersError) throw membersError;
+      const myMemberId = members?.find((m) => m.linked_user_id === myUserId)?.id;
+      if (!myMemberId) throw new Error('Could not find your seat in the new group.');
+
+      const { data: expenseId, error: expenseError } = await supabase.rpc('create_expense', {
+        p_group_id: group.id,
+        p_description: input.description,
+        p_amount_cents: input.amountCents,
+        p_currency: input.currency,
+        p_paid_by: myMemberId,
+        p_splits: [{ member_id: myMemberId, amount_cents: input.amountCents }],
+      });
+      if (expenseError) throw expenseError;
+
+      if (input.receipt && expenseId) {
+        const { error: receiptError } = await supabase
+          .from('expenses')
+          .update({ receipt: input.receipt as unknown as Json })
+          .eq('id', expenseId as string);
+        if (receiptError) console.warn('Could not save receipt details:', receiptError.message);
+      }
+
+      return { groupId: group.id, expenseId: expenseId as string };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+      queryClient.invalidateQueries({ queryKey: ['balances'] });
+      queryClient.invalidateQueries({ queryKey: ['expenses'] });
+    },
+  });
+}
+
+/**
  * Seamless "quick bill": materialize the hidden group for these people AND
  * create the expense in a single save. Splits are computed over the picked
  * people, then mapped onto the seats the group ends up with.

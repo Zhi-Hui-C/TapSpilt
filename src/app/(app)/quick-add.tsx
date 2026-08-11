@@ -1,19 +1,16 @@
 import { Stack, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { ExpenseForm, type ExpenseFormInitial } from '@/components/expense-form';
-import { FormError, TextButton } from '@/components/form';
+import { FormError } from '@/components/form';
 import { ReceiptReview } from '@/components/receipt-review';
 import { ThemedText } from '@/components/themed-text';
 import { Card } from '@/components/ui/card';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useSession } from '@/lib/auth-context';
-import { useCreateQuickBill } from '@/lib/queries/expenses';
-import { useGroups } from '@/lib/queries/groups';
+import { useCreateBill } from '@/lib/queries/expenses';
 import { useMyProfile } from '@/lib/queries/profile';
-import { knownPeople, type Person } from '@/lib/quick-group';
 import { pickAndScanReceipt, type ScannedReceipt } from '@/lib/receipt';
 
 const CURRENCY = 'USD';
@@ -21,12 +18,9 @@ const CURRENCY = 'USD';
 export default function NewBillScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { session } = useSession();
   const { data: profile } = useMyProfile();
-  const { data: groups } = useGroups();
-  const createBill = useCreateQuickBill();
+  const createBill = useCreateBill();
 
-  const [selected, setSelected] = useState<Map<string, Person>>(new Map());
   const [initial, setInitial] = useState<ExpenseFormInitial | undefined>(undefined);
   const [scanned, setScanned] = useState<ScannedReceipt | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -34,37 +28,6 @@ export default function NewBillScreen() {
   const [scanError, setScanError] = useState<string | null>(null);
 
   const myName = profile?.display_name ?? 'You';
-  const known = useMemo(
-    () => (groups && session ? knownPeople(groups, session.user.id) : []),
-    [groups, session]
-  );
-  const others = [...selected.values()];
-
-  // Everyone the form splits across: me + whoever's been picked.
-  const participants = [
-    { key: 'me', displayName: myName, isSelf: true },
-    ...others.map((p) => ({ key: p.key, displayName: p.name, isSelf: false })),
-  ];
-  // Known people not yet added, offered as tappable suggestions.
-  const suggestions = known
-    .filter((p) => !selected.has(p.key))
-    .map((p) => ({ key: p.key, displayName: p.name }));
-
-  function toggle(key: string) {
-    const person = known.find((p) => p.key === key) ?? selected.get(key);
-    if (!person) return;
-    setSelected((prev) => {
-      const next = new Map(prev);
-      if (next.has(key)) next.delete(key);
-      else next.set(key, person);
-      return next;
-    });
-  }
-
-  function addByName(name: string) {
-    const key = name.toLowerCase();
-    setSelected((prev) => new Map(prev).set(key, { key, name, userId: null }));
-  }
 
   async function handleScan(source: 'camera' | 'library') {
     setScanError(null);
@@ -114,7 +77,7 @@ export default function NewBillScreen() {
       {scanned && (
         <>
           <ThemedText type="small" themeColor="textSecondary">
-            AI filled this in — check it, choose how to split, and save.
+            Check the total, then save — you&apos;ll add people and split it in the group.
           </ThemedText>
           <ReceiptReview receipt={scanned} currency={CURRENCY} />
         </>
@@ -123,16 +86,9 @@ export default function NewBillScreen() {
   );
 
   const footerSlot = (
-    <>
-      <TextButton
-        title="Lots of items? Split by item →"
-        onPress={() => router.push('/itemized-bill')}
-        style={styles.byItemLink}
-      />
-      <ThemedText type="small" themeColor="textSecondary" style={styles.footNote}>
-        People you add don&apos;t need an account — invite them from the group anytime.
-      </ThemedText>
-    </>
+    <ThemedText type="small" themeColor="textSecondary" style={styles.footNote}>
+      Saved to a new group — add people there, then split it from the bill&apos;s Edit.
+    </ThemedText>
   );
 
   return (
@@ -140,23 +96,20 @@ export default function NewBillScreen() {
       <Stack.Screen options={{ title: 'New bill' }} />
       <ExpenseForm
         key={formKey}
-        participants={participants}
+        participants={[{ key: 'me', displayName: myName, isSelf: true }]}
         currency={CURRENCY}
         initial={initial}
         submitLabel="Save bill"
         pending={createBill.isPending || createBill.isSuccess}
+        hideOptions
         topSlot={topSlot}
         footerSlot={footerSlot}
-        peoplePicker={{ suggestions, onToggle: toggle, onAddByName: addByName }}
         onSubmit={async (values) => {
-          if (others.length === 0) throw new Error('Add at least one person to split with');
           const { groupId } = await createBill.mutateAsync({
-            people: others,
+            name: values.description,
             description: values.description,
             amountCents: values.amountCents,
             currency: CURRENCY,
-            paidByKey: values.paidByKey,
-            splits: values.splits.map((s) => ({ key: s.memberId, amountCents: s.amountCents })),
             receipt: scanned,
           });
           router.replace(`/group/${groupId}`);
@@ -182,9 +135,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     borderRadius: Radius.pill,
     borderWidth: 1,
-  },
-  byItemLink: {
-    alignSelf: 'center',
   },
   footNote: {
     textAlign: 'center',

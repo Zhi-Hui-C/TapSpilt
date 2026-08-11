@@ -65,6 +65,8 @@ type Props = {
   footerSlot?: ReactNode;
   /** When present, renders a "Split with" people picker (quick, group-less mode). */
   peoplePicker?: ExpensePeoplePicker;
+  /** Hide the paid-by / split-mode options (e.g. a solo bill you'll split later). */
+  hideOptions?: boolean;
 };
 
 export function ExpenseForm({
@@ -77,6 +79,7 @@ export function ExpenseForm({
   topSlot,
   footerSlot,
   peoplePicker,
+  hideOptions,
 }: Props) {
   const theme = useTheme();
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -232,16 +235,18 @@ export function ExpenseForm({
           </>
         )}
 
-        <Pressable onPress={() => setShowOptions((s) => !s)} style={styles.summaryRow}>
-          <ThemedText type="small" themeColor="textSecondary">
-            {paidByLabel} · {modeLabel}
-          </ThemedText>
-          <ThemedText type="small" style={{ color: theme.accent }}>
-            {showOptions ? 'Hide options ▴' : 'More options ▾'}
-          </ThemedText>
-        </Pressable>
+        {!hideOptions && (
+          <>
+            <Pressable onPress={() => setShowOptions((s) => !s)} style={styles.summaryRow}>
+              <ThemedText type="small" themeColor="textSecondary">
+                {paidByLabel} · {modeLabel}
+              </ThemedText>
+              <ThemedText type="small" style={{ color: theme.accent }}>
+                {showOptions ? 'Hide options ▴' : 'More options ▾'}
+              </ThemedText>
+            </Pressable>
 
-        {showOptions && (
+            {showOptions && (
           <View style={[styles.options, { borderTopColor: theme.border }]}>
             <ThemedText type="smallBold" themeColor="textSecondary" style={styles.label}>
               PAID BY
@@ -389,6 +394,8 @@ export function ExpenseForm({
               </View>
             )}
           </View>
+            )}
+          </>
         )}
 
         <FormError message={formError} />
