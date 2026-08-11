@@ -88,7 +88,7 @@ export default function GroupScreen() {
     if (!ok) return;
     try {
       await deleteGroup.mutateAsync(group.id);
-      router.replace('/');
+      router.replace('/friends');
     } catch (e) {
       setDeleteGroupError(e instanceof Error ? e.message : 'Could not delete the group');
     }
