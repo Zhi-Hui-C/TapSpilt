@@ -64,6 +64,27 @@ export function useCreateGroup() {
 }
 
 /**
+ * Delete a group and everything in it — members, expenses, splits, settlements
+ * all cascade. Restricted to the group's creator by RLS ("groups: creator
+ * delete"), so this fails for anyone who merely joined.
+ */
+export function useDeleteGroup() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (groupId: string) => {
+      const { error } = await supabase.from('groups').delete().eq('id', groupId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+      queryClient.invalidateQueries({ queryKey: ['balances'] });
+      queryClient.invalidateQueries({ queryKey: ['expenses'] });
+    },
+  });
+}
+
+/**
  * Quick expenses: find the hidden group for exactly these people, or create
  * one (with phantom seats for people who have no account). Returns the group
  * id plus its materialized members, so a caller can map picked people → seats

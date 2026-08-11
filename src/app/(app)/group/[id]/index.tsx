@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { PrimaryButton, TextButton } from '@/components/form';
+import { FormError, PrimaryButton, TextButton } from '@/components/form';
 import { MembersSection } from '@/components/members-section';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -17,7 +17,7 @@ import { billStatus, groupSettled, shareState } from '@/lib/bill-status';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
 import { useBalances, useExpenses } from '@/lib/queries/expenses';
-import { useAddMember, useGroup, useRemoveMember } from '@/lib/queries/groups';
+import { useAddMember, useDeleteGroup, useGroup, useRemoveMember } from '@/lib/queries/groups';
 import { useCreateInvite } from '@/lib/queries/invites';
 import { shareLink } from '@/lib/share';
 
@@ -33,8 +33,10 @@ export default function GroupScreen() {
   const addMember = useAddMember(id!);
   const removeMember = useRemoveMember(id!);
   const createInvite = useCreateInvite(id!);
+  const deleteGroup = useDeleteGroup();
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [inviteMessage, setInviteMessage] = useState<string | null>(null);
+  const [deleteGroupError, setDeleteGroupError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   function toggleExpanded(expenseId: string) {
@@ -76,6 +78,22 @@ export default function GroupScreen() {
     }
   }
 
+  async function handleDeleteGroup() {
+    if (!group) return;
+    setDeleteGroupError(null);
+    const ok = await confirmAsync(
+      'Delete group',
+      `Delete "${group.name}"? This permanently removes all its expenses, settlements, and balances for everyone. This can't be undone.`
+    );
+    if (!ok) return;
+    try {
+      await deleteGroup.mutateAsync(group.id);
+      router.replace('/');
+    } catch (e) {
+      setDeleteGroupError(e instanceof Error ? e.message : 'Could not delete the group');
+    }
+  }
+
   if (isLoading || !group) {
     return (
       <ThemedView style={styles.loading}>
@@ -92,6 +110,7 @@ export default function GroupScreen() {
   const myMember = group.members.find((m) => m.linked_user_id === session?.user.id);
   const myMemberId = myMember?.id ?? null;
   const isHost = myMember?.role === 'admin';
+  const isCreator = group.created_by === session?.user.id;
   const memberName = (memberId: string | null) =>
     group.members.find((m) => m.id === memberId)?.display_name ?? '?';
   const hasExpenses = (expenses?.length ?? 0) > 0;
@@ -183,16 +202,35 @@ export default function GroupScreen() {
             </Card>
           }
           ListFooterComponent={
-            hasExpenses ? (
-              <Pressable
-                onPress={addExpense}
-                accessibilityLabel="Add another expense"
-                style={styles.addMore}>
-                <View style={[styles.addMoreCircle, { borderColor: theme.border }]}>
-                  <Text style={[styles.addMorePlus, { color: theme.accent }]}>+</Text>
+            <>
+              {hasExpenses && (
+                <Pressable
+                  onPress={addExpense}
+                  accessibilityLabel="Add another expense"
+                  style={styles.addMore}>
+                  <View style={[styles.addMoreCircle, { borderColor: theme.border }]}>
+                    <Text style={[styles.addMorePlus, { color: theme.accent }]}>+</Text>
+                  </View>
+                </Pressable>
+              )}
+              {isCreator && (
+                <View style={styles.dangerZone}>
+                  <Pressable
+                    onPress={handleDeleteGroup}
+                    disabled={deleteGroup.isPending}
+                    style={({ pressed }) => [
+                      styles.deleteGroupBtn,
+                      { borderColor: theme.negative },
+                      pressed && styles.pressed,
+                    ]}>
+                    <ThemedText type="smallBold" style={{ color: theme.negative }}>
+                      {deleteGroup.isPending ? 'Deleting…' : 'Delete group'}
+                    </ThemedText>
+                  </Pressable>
+                  <FormError message={deleteGroupError} />
                 </View>
-              </Pressable>
-            ) : null
+              )}
+            </>
           }
           renderItem={({ item }) => {
             const isOpen = expanded.has(item.id);
@@ -453,6 +491,19 @@ const styles = StyleSheet.create({
   addMore: {
     alignItems: 'center',
     paddingTop: Spacing.three,
+  },
+  dangerZone: {
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingTop: Spacing.six,
+  },
+  deleteGroupBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 12,
+    paddingHorizontal: Spacing.five,
   },
   addMoreCircle: {
     width: 44,
