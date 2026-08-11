@@ -36,7 +36,10 @@ export type Dashboard = {
   owedToMeCents: number;
   iOweCents: number; // positive number
   currency: string;
+  /** counterparties I have an OPEN balance with (net !== 0). */
   rows: DashboardRow[];
+  /** everyone I share a group with, INCLUDING settled friends (net 0). */
+  people: DashboardRow[];
 };
 
 export function computeDashboard(
@@ -46,9 +49,31 @@ export function computeDashboard(
 ): Dashboard {
   const rowsByKey = new Map<string, DashboardRow>();
 
+  // Find or create a counterparty row, remembering which groups we share.
+  function touch(
+    group: GroupInput,
+    member: { id: string; display_name: string; linked_user_id: string | null }
+  ): DashboardRow {
+    const key = member.linked_user_id ?? `seat:${member.id}`;
+    let row = rowsByKey.get(key);
+    if (!row) {
+      row = { key, name: member.display_name, netCents: 0, groupNames: [], groupIds: [] };
+      rowsByKey.set(key, row);
+    }
+    if (!row.groupNames.includes(group.name)) row.groupNames.push(group.name);
+    if (!row.groupIds.includes(group.id)) row.groupIds.push(group.id);
+    return row;
+  }
+
   for (const group of groups) {
     const mySeat = group.members.find((m) => m.linked_user_id === myUserId);
     if (!mySeat) continue;
+
+    // Everyone else in the group is a friend — even once we've settled up.
+    for (const member of group.members) {
+      if (member.id === mySeat.id) continue;
+      touch(group, member);
+    }
 
     const groupBalances = balances
       .filter((b) => b.group_id === group.id && b.member_id)
@@ -77,32 +102,22 @@ export function computeDashboard(
 
       const seat = group.members.find((m) => m.id === counterpartId);
       if (!seat) continue;
-      const key = seat.linked_user_id ?? `seat:${seat.id}`;
-      const existing = rowsByKey.get(key);
-      if (existing) {
-        existing.netCents += direction * t.amountCents;
-        if (!existing.groupNames.includes(group.name)) existing.groupNames.push(group.name);
-        if (!existing.groupIds.includes(group.id)) existing.groupIds.push(group.id);
-      } else {
-        rowsByKey.set(key, {
-          key,
-          name: seat.display_name,
-          netCents: direction * t.amountCents,
-          groupNames: [group.name],
-          groupIds: [group.id],
-        });
-      }
+      touch(group, seat).netCents += direction * t.amountCents;
     }
   }
 
-  const rows = [...rowsByKey.values()]
-    .filter((r) => r.netCents !== 0)
-    .sort((a, b) => Math.abs(b.netCents) - Math.abs(a.netCents));
+  // Open balances first (largest owed/owing), then settled friends alphabetically.
+  const people = [...rowsByKey.values()].sort((a, b) => {
+    const byAmount = Math.abs(b.netCents) - Math.abs(a.netCents);
+    return byAmount !== 0 ? byAmount : a.name.localeCompare(b.name);
+  });
+  const rows = people.filter((r) => r.netCents !== 0);
 
   return {
     owedToMeCents: rows.filter((r) => r.netCents > 0).reduce((s, r) => s + r.netCents, 0),
     iOweCents: rows.filter((r) => r.netCents < 0).reduce((s, r) => s - r.netCents, 0),
     currency: groups[0]?.default_currency ?? 'USD',
     rows,
+    people,
   };
 }

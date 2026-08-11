@@ -96,4 +96,69 @@ describe('computeDashboard', () => {
     expect(dash.owedToMeCents).toBe(0);
     expect(dash.iOweCents).toBe(0);
   });
+
+  it('keeps a settled friend in people but out of rows', () => {
+    const groups = [
+      {
+        id: 'g1',
+        name: 'Roomies',
+        default_currency: 'USD',
+        members: [
+          { id: 'm1', display_name: 'Me', linked_user_id: ME },
+          { id: 'm2', display_name: 'Cara', linked_user_id: 'user-cara' },
+        ],
+      },
+    ];
+    const balances = [
+      { group_id: 'g1', member_id: 'm1', balance_cents: 0 },
+      { group_id: 'g1', member_id: 'm2', balance_cents: 0 },
+    ];
+
+    const dash = computeDashboard(ME, groups, balances);
+    expect(dash.rows).toHaveLength(0); // no open balance
+    expect(dash.people).toHaveLength(1); // but Cara still shows
+    expect(dash.people[0].name).toBe('Cara');
+    expect(dash.people[0].netCents).toBe(0);
+  });
+
+  it('lists members of a brand-new group with no expenses yet', () => {
+    const groups = [
+      {
+        id: 'g1',
+        name: 'New',
+        default_currency: 'USD',
+        members: [
+          { id: 'm1', display_name: 'Me', linked_user_id: ME },
+          { id: 'p1', display_name: 'Dana', linked_user_id: null },
+        ],
+      },
+    ];
+
+    const dash = computeDashboard(ME, groups, []);
+    expect(dash.people.map((p) => p.name)).toContain('Dana');
+    expect(dash.rows).toHaveLength(0);
+  });
+
+  it('sorts open balances ahead of settled friends', () => {
+    const groups = [
+      {
+        id: 'g1',
+        name: 'Trip',
+        default_currency: 'USD',
+        members: [
+          { id: 'm1', display_name: 'Me', linked_user_id: ME },
+          { id: 'm2', display_name: 'Ana', linked_user_id: 'user-ana' },
+          { id: 'm3', display_name: 'Zed', linked_user_id: 'user-zed' },
+        ],
+      },
+    ];
+    const balances = [
+      { group_id: 'g1', member_id: 'm1', balance_cents: -400 }, // I owe Ana
+      { group_id: 'g1', member_id: 'm2', balance_cents: 400 },
+      { group_id: 'g1', member_id: 'm3', balance_cents: 0 }, // Zed settled
+    ];
+
+    const dash = computeDashboard(ME, groups, balances);
+    expect(dash.people.map((p) => p.name)).toEqual(['Ana', 'Zed']);
+  });
 });

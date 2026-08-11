@@ -28,7 +28,7 @@ export default function FriendsScreen() {
     return computeDashboard(session.user.id, groups, balances);
   }, [session, groups, balances]);
 
-  const friends = dashboard?.rows ?? [];
+  const friends = dashboard?.people ?? [];
   const currency = dashboard?.currency ?? 'USD';
   // hidden groups back quick expenses; they don't belong in the list
   const visibleGroups = (groups ?? []).filter((g) => !g.is_hidden);
@@ -46,9 +46,15 @@ export default function FriendsScreen() {
             <ActivityIndicator color={theme.accent} style={styles.loader} />
           ) : (
             <>
-              {/* People you have open balances with */}
+              {/* Everyone you split with — settled or not */}
+              <View style={styles.sectionHeader}>
+                <ThemedText type="smallBold" themeColor="textSecondary">
+                  PEOPLE
+                </ThemedText>
+              </View>
               {friends.length > 0
                 ? friends.map((item) => {
+                    const settled = item.netCents === 0;
                     const owed = item.netCents > 0;
                     return (
                       <Card
@@ -64,14 +70,22 @@ export default function FriendsScreen() {
                             </ThemedText>
                           </View>
                           <View style={styles.balance}>
-                            <ThemedText
-                              type="smallBold"
-                              style={{ color: owed ? theme.positive : theme.negative }}>
-                              {formatCents(Math.abs(item.netCents), currency)}
-                            </ThemedText>
-                            <ThemedText type="small" themeColor="textSecondary">
-                              {owed ? 'owes you' : 'you owe'}
-                            </ThemedText>
+                            {settled ? (
+                              <ThemedText type="small" themeColor="textSecondary">
+                                settled up
+                              </ThemedText>
+                            ) : (
+                              <>
+                                <ThemedText
+                                  type="smallBold"
+                                  style={{ color: owed ? theme.positive : theme.negative }}>
+                                  {formatCents(Math.abs(item.netCents), currency)}
+                                </ThemedText>
+                                <ThemedText type="small" themeColor="textSecondary">
+                                  {owed ? 'owes you' : 'you owe'}
+                                </ThemedText>
+                              </>
+                            )}
                           </View>
                         </View>
                       </Card>
@@ -79,8 +93,8 @@ export default function FriendsScreen() {
                   })
                 : !isLoading && (
                     <ThemedText themeColor="textSecondary" style={styles.hint}>
-                      No open balances yet. Split a bill and whoever owes you — or you owe — shows up
-                      here.
+                      No people yet. Split a bill or invite someone to a group and they&apos;ll show
+                      up here.
                     </ThemedText>
                   )}
 
