@@ -65,13 +65,24 @@ create policy "splits: admin delete" on public.expense_splits
   ));
 
 -- ---------------------------------------------------------------------------
--- settlements: only the host records payments. Guests pay externally; the host
--- marks it settled once the money arrives.
+-- settlements: the host may record ANY payment; everyone else may only confirm
+-- money paid TO their own seat ("mark as received"). A debtor can't mark their
+-- own debt paid — they pay externally, and whoever was owed confirms receipt.
+-- This keeps settle-up working when the person owed is a guest, not the host.
 -- ---------------------------------------------------------------------------
 drop policy if exists "settlements: members create as self" on public.settlements;
-create policy "settlements: admin create" on public.settlements
+create policy "settlements: host or receiver create" on public.settlements
   for insert to authenticated
-  with check (public.is_group_admin(group_id) and created_by = (select auth.uid()));
+  with check (
+    created_by = (select auth.uid())
+    and (
+      public.is_group_admin(group_id)
+      or exists (
+        select 1 from public.members m
+        where m.id = to_member and m.linked_user_id = (select auth.uid())
+      )
+    )
+  );
 
 -- ---------------------------------------------------------------------------
 -- members: managing seats (add / rename / remove) is host-only. Joining via an

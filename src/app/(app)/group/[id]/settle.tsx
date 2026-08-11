@@ -55,8 +55,9 @@ export default function SettleScreen() {
   const myMemberId = group.members.find((m) => m.linked_user_id === session?.user.id)?.id;
   const isHost =
     group.members.find((m) => m.linked_user_id === session?.user.id)?.role === 'admin';
-  // Guests only ever see (and pay) what THEY owe.
+  // Guests pay what THEY owe, and confirm what's paid back TO them.
   const myDebts = suggestions.filter((s) => s.fromMemberId === myMemberId);
+  const myCredits = suggestions.filter((s) => s.toMemberId === myMemberId);
   const memberName = (memberId: string | null) =>
     group.members.find((m) => m.id === memberId)?.display_name ?? '?';
 
@@ -95,66 +96,102 @@ export default function SettleScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {!isHost && (
           <>
-            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
-              YOU OWE
-            </ThemedText>
-            {myDebts.length === 0 ? (
+            {myDebts.length === 0 && myCredits.length === 0 && (
               <Card style={styles.settledCard}>
                 <ThemedText style={styles.settledEmoji}>🎉</ThemedText>
                 <ThemedText themeColor="textSecondary" style={styles.center}>
-                  You&apos;re all settled up — you don&apos;t owe anyone.
+                  You&apos;re all settled up.
                 </ThemedText>
               </Card>
-            ) : (
-              myDebts.map((s, idx) => {
-                const receiver = group.members.find((m) => m.id === s.toMemberId);
-                const toName = memberName(s.toMemberId);
-                const payLinks = buildPaymentLinks(
-                  receiver?.profile ?? null,
-                  s.amountCents,
-                  `BillSplitter: ${group.name}`
-                );
-                return (
-                  <Card key={idx} style={styles.suggestion}>
-                    <View style={styles.suggestionTop}>
-                      <Avatar name={toName} size={40} />
-                      <View style={styles.suggestionInfo}>
-                        <ThemedText numberOfLines={1}>Pay {toName}</ThemedText>
-                        <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                          you owe {formatCents(s.amountCents, group.default_currency)}
+            )}
+
+            {myDebts.length > 0 && (
+              <>
+                <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
+                  YOU OWE
+                </ThemedText>
+                {myDebts.map((s, idx) => {
+                  const receiver = group.members.find((m) => m.id === s.toMemberId);
+                  const toName = memberName(s.toMemberId);
+                  const payLinks = buildPaymentLinks(
+                    receiver?.profile ?? null,
+                    s.amountCents,
+                    `BillSplitter: ${group.name}`
+                  );
+                  return (
+                    <Card key={idx} style={styles.suggestion}>
+                      <View style={styles.suggestionTop}>
+                        <Avatar name={toName} size={40} />
+                        <View style={styles.suggestionInfo}>
+                          <ThemedText numberOfLines={1}>Pay {toName}</ThemedText>
+                          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                            you owe {formatCents(s.amountCents, group.default_currency)}
+                          </ThemedText>
+                        </View>
+                        <ThemedText type="smallBold">
+                          {formatCents(s.amountCents, group.default_currency)}
                         </ThemedText>
                       </View>
-                      <ThemedText type="smallBold">
-                        {formatCents(s.amountCents, group.default_currency)}
-                      </ThemedText>
-                    </View>
 
-                    {payLinks.length > 0 ? (
-                      <View style={styles.payRow}>
-                        {payLinks.map((link) => (
-                          <Pressable key={link.label} onPress={() => Linking.openURL(link.url)}>
-                            <View style={[styles.payChip, { borderColor: theme.accent }]}>
-                              <ThemedText type="small" style={{ color: theme.accent }}>
-                                Pay with {link.label}
-                              </ThemedText>
-                            </View>
-                          </Pressable>
-                        ))}
+                      {payLinks.length > 0 ? (
+                        <View style={styles.payRow}>
+                          {payLinks.map((link) => (
+                            <Pressable key={link.label} onPress={() => Linking.openURL(link.url)}>
+                              <View style={[styles.payChip, { borderColor: theme.accent }]}>
+                                <ThemedText type="small" style={{ color: theme.accent }}>
+                                  Pay with {link.label}
+                                </ThemedText>
+                              </View>
+                            </Pressable>
+                          ))}
+                        </View>
+                      ) : (
+                        <ThemedText type="small" themeColor="textSecondary">
+                          Ask {toName} how they&apos;d like to be paid.
+                        </ThemedText>
+                      )}
+                    </Card>
+                  );
+                })}
+                <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
+                  Sent it? They confirm it once it arrives.
+                </ThemedText>
+              </>
+            )}
+
+            {myCredits.length > 0 && (
+              <>
+                <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
+                  OWED TO YOU
+                </ThemedText>
+                {myCredits.map((s, idx) => {
+                  const fromName = memberName(s.fromMemberId);
+                  return (
+                    <Card key={idx} style={styles.suggestion}>
+                      <View style={styles.suggestionTop}>
+                        <Avatar name={fromName} size={40} />
+                        <View style={styles.suggestionInfo}>
+                          <ThemedText numberOfLines={1}>{fromName} owes you</ThemedText>
+                          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                            mark it once they&apos;ve paid you
+                          </ThemedText>
+                        </View>
+                        <ThemedText type="smallBold">
+                          {formatCents(s.amountCents, group.default_currency)}
+                        </ThemedText>
                       </View>
-                    ) : (
-                      <ThemedText type="small" themeColor="textSecondary">
-                        Ask {toName} how they&apos;d like to be paid.
-                      </ThemedText>
-                    )}
-                  </Card>
-                );
-              })
+                      <PrimaryButton
+                        title="Mark as received"
+                        loading={createSettlement.isPending}
+                        onPress={() => record(s.fromMemberId, s.toMemberId, s.amountCents)}
+                      />
+                    </Card>
+                  );
+                })}
+              </>
             )}
-            {myDebts.length > 0 && (
-              <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
-                Sent it? The host marks it settled once it arrives.
-              </ThemedText>
-            )}
+
+            <FormError message={error} />
           </>
         )}
 
