@@ -73,7 +73,9 @@ export function useDeleteGroup() {
 
   return useMutation({
     mutationFn: async (groupId: string) => {
-      const { error } = await supabase.from('groups').delete().eq('id', groupId);
+      // Goes through delete_group() (SECURITY DEFINER) because a plain cascade
+      // from groups trips the member-referencing FKs on expenses/settlements.
+      const { error } = await supabase.rpc('delete_group', { p_group_id: groupId });
       if (error) throw error;
     },
     onSuccess: () => {

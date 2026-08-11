@@ -534,6 +534,7 @@ export type Database = {
         Returns: string
       }
       delete_expense: { Args: { p_expense_id: string }; Returns: undefined }
+      delete_group: { Args: { p_group_id: string }; Returns: undefined }
       get_invite_preview: {
         Args: { p_token: string }
         Returns: {

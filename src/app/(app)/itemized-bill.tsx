@@ -177,7 +177,7 @@ export default function ItemizedBillScreen() {
         // No people step in a group — its members are the split.
         setSelectedItemId((cur) => cur ?? validItems[0]?.id ?? null);
         setStep(3);
-      } else {
+        } else {
         setStep(2);
       }
     } else if (step === 2) {
