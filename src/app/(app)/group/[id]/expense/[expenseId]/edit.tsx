@@ -2,11 +2,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ActivityIndicator, StyleSheet } from 'react-native';
 
 import { ExpenseForm } from '@/components/expense-form';
+import { TextButton } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { useSession } from '@/lib/auth-context';
 import { useExpense, useUpdateExpense } from '@/lib/queries/expenses';
 import { useGroup } from '@/lib/queries/groups';
+import { type ScannedReceipt } from '@/lib/receipt';
 
 export default function EditExpenseScreen() {
   const { id, expenseId } = useLocalSearchParams<{ id: string; expenseId: string }>();
@@ -40,6 +42,10 @@ export default function EditExpenseScreen() {
     expense.expense_splits.map((s) => [s.member_id, (s.amount_cents / 100).toFixed(2)])
   );
 
+  // A scanned bill keeps its line items — offer to (re)assign them per person.
+  const receipt = expense.receipt as unknown as ScannedReceipt | null;
+  const hasItems = !!receipt?.line_items?.length;
+
   return (
     <ExpenseForm
       participants={group.members.map((m) => ({
@@ -56,6 +62,15 @@ export default function EditExpenseScreen() {
       }}
       submitLabel="Save changes"
       pending={updateExpense.isPending}
+      footerSlot={
+        hasItems ? (
+          <TextButton
+            title="Split by item instead →"
+            onPress={() => router.push(`/itemized-bill?groupId=${id}&expenseId=${expenseId}`)}
+            style={styles.byItemLink}
+          />
+        ) : undefined
+      }
       onSubmit={async (values) => {
         await updateExpense.mutateAsync({
           description: values.description,
@@ -74,5 +89,8 @@ const styles = StyleSheet.create({
   loading: {
     flex: 1,
     justifyContent: 'center',
+  },
+  byItemLink: {
+    alignSelf: 'center',
   },
 });

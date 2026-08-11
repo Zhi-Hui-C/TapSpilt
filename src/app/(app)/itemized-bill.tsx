@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -12,10 +12,15 @@ import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth-context';
 import { formatCents, parseAmountToCents } from '@/lib/money';
-import { useCreateExpense, useCreateItemizedBill } from '@/lib/queries/expenses';
+import {
+  useCreateExpense,
+  useCreateItemizedBill,
+  useExpense,
+  useUpdateExpense,
+} from '@/lib/queries/expenses';
 import { useGroup, useGroups } from '@/lib/queries/groups';
 import { useMyProfile } from '@/lib/queries/profile';
-import { pickAndScanReceipt } from '@/lib/receipt';
+import { pickAndScanReceipt, type ScannedReceipt } from '@/lib/receipt';
 import { knownPeople, type Person } from '@/lib/quick-group';
 import { splitEqually } from '@/lib/split';
 import { splitByItems } from '@/lib/split-items';
@@ -26,15 +31,18 @@ const STEPS = 4;
 type ItemRow = { id: string; description: string; amountText: string };
 
 export default function ItemizedBillScreen() {
-  const { groupId } = useLocalSearchParams<{ groupId?: string }>();
+  const { groupId, expenseId } = useLocalSearchParams<{ groupId?: string; expenseId?: string }>();
   const router = useRouter();
   const theme = useTheme();
   const { session } = useSession();
   const { data: profile } = useMyProfile();
   const { data: groups } = useGroups();
   const { data: group } = useGroup(groupId);
+  const { data: expense } = useExpense(expenseId);
   const createBill = useCreateItemizedBill();
   const createInGroup = useCreateExpense(groupId ?? '');
+  const updateExpense = useUpdateExpense(groupId ?? '', expenseId ?? '');
+  const editing = !!expenseId;
   const groupMode = !!groupId && !!group;
 
   const [step, setStep] = useState(1);
@@ -52,6 +60,26 @@ export default function ItemizedBillScreen() {
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanNote, setScanNote] = useState<string | null>(null);
+  const [seeded, setSeeded] = useState(false);
+
+  // Edit mode: prefill items + tax/tip from the stored receipt so people can
+  // (re)assign who had what, then save back onto the same expense.
+  useEffect(() => {
+    if (!editing || seeded || !expense) return;
+    const receipt = expense.receipt as unknown as ScannedReceipt | null;
+    if (!receipt) return;
+    setDescription(expense.description);
+    setPaidByKey(expense.paid_by);
+    const rows = (receipt.line_items ?? []).map((li, i) => ({
+      id: `s${i}`,
+      description: li.description,
+      amountText: (li.amount_cents / 100).toFixed(2),
+    }));
+    setItems(rows.length ? rows : [{ id: 'i0', description: '', amountText: '' }]);
+    setTaxText(receipt.tax_cents ? (receipt.tax_cents / 100).toFixed(2) : '');
+    setTipText(receipt.tip_cents ? (receipt.tip_cents / 100).toFixed(2) : '');
+    setSeeded(true);
+  }, [editing, seeded, expense]);
 
   const suggestions = useMemo(
     () => (groups && session ? knownPeople(groups, session.user.id) : []),
@@ -205,6 +233,18 @@ export default function ItemizedBillScreen() {
   async function handleSave() {
     setError(null);
     try {
+      if (editing) {
+        // Re-assigning an existing scanned bill: overwrite its splits in place.
+        await updateExpense.mutateAsync({
+          description: description.trim() || 'Receipt',
+          amountCents: total,
+          currency: group!.default_currency,
+          paidByMemberId: effectivePaidByKey,
+          splits: reviewSplits,
+        });
+        router.replace(`/group/${groupId}`);
+        return;
+      }
       if (groupMode) {
         // Items are already split into per-member shares (keys = member ids) —
         // save straight into this group like any other expense.
@@ -237,7 +277,7 @@ export default function ItemizedBillScreen() {
     }
   }
 
-  if (groupId && !group) {
+  if ((groupId && !group) || (editing && !expense)) {
     return (
       <ThemedView style={styles.loadingScreen}>
         <ActivityIndicator color={theme.accent} />
@@ -515,9 +555,11 @@ export default function ItemizedBillScreen() {
             <PrimaryButton
               title={`Save — ${formatCents(total, CURRENCY)}`}
               loading={
-                groupMode
-                  ? createInGroup.isPending || createInGroup.isSuccess
-                  : createBill.isPending || createBill.isSuccess
+                editing
+                  ? updateExpense.isPending || updateExpense.isSuccess
+                  : groupMode
+                    ? createInGroup.isPending || createInGroup.isSuccess
+                    : createBill.isPending || createBill.isSuccess
               }
               onPress={handleSave}
               style={styles.footerBtn}
