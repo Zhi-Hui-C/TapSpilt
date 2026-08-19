@@ -3,16 +3,19 @@ import { useMemo } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Avatar } from '@/components/ui/avatar';
-import { Card } from '@/components/ui/card';
-import { TextButton } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { ActionCard } from '@/components/ui/action-card';
+import { Avatar } from '@/components/ui/avatar';
+import { Card } from '@/components/ui/card';
+import { SectionLabel } from '@/components/ui/list';
+import { Money } from '@/components/ui/money';
+import { StatusPill } from '@/components/ui/status-pill';
+import { BottomTabInset, MaxContentWidth, Spacing, Tints } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/auth-context';
+import { groupSettled } from '@/lib/bill-status';
 import { computeDashboard } from '@/lib/dashboard';
-import { formatCents } from '@/lib/money';
 import { useAllBalances, useRecentExpenses } from '@/lib/queries/expenses';
 import { useGroups } from '@/lib/queries/groups';
 import { useMyProfile } from '@/lib/queries/profile';
@@ -33,6 +36,14 @@ function relativeDay(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+/** Deterministic tile tint so a group keeps the same colour between renders. */
+const TILE_TINTS = [Tints.lavender, Tints.peach, Tints.green, Tints.sand] as const;
+function tintFor(seed: string) {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  return TILE_TINTS[hash % TILE_TINTS.length];
+}
+
 export default function HomeScreen() {
   const router = useRouter();
   const theme = useTheme();
@@ -49,19 +60,51 @@ export default function HomeScreen() {
 
   const currency = dashboard?.currency ?? 'USD';
 
+  /**
+   * Per-group "is everyone square" — the only settled signal we can state
+   * honestly, since settlements are recorded net rather than against a bill.
+   */
+  const settledByGroup = useMemo(() => {
+    const nets = new Map<string, number[]>();
+    for (const b of balances ?? []) {
+      if (!b.group_id) continue;
+      nets.set(b.group_id, [...(nets.get(b.group_id) ?? []), b.balance_cents ?? 0]);
+    }
+    return new Map([...nets].map(([id, list]) => [id, groupSettled(list)]));
+  }, [balances]);
+
+  const groupById = useMemo(() => new Map((groups ?? []).map((g) => [g.id, g])), [groups]);
+
   const bills = useMemo(() => {
-    return (recentExpenses ?? []).map((e) => ({
-      id: e.id,
-      title: e.description,
-      amountCents: e.amount_cents,
-      currency: e.currency,
-      emoji: e.group?.emoji ?? '🧾',
-      groupName: e.group?.name ?? '',
-      groupId: e.group_id,
-      expenseId: e.id,
-      when: relativeDay(`${e.expense_date}T00:00:00`),
-    }));
-  }, [recentExpenses]);
+    return (recentExpenses ?? []).map((e) => {
+      const group = groupById.get(e.group_id);
+      const people = group?.members.length ?? 0;
+      /**
+       * A quick split lives in an auto-created hidden group whose name is just
+       * the participants ("Ana & Bob"). That's storage, not something the user
+       * named — so label it for what it is rather than leaking the group.
+       */
+      const groupName = group?.is_hidden ? 'quick split' : (e.group?.name ?? '');
+      return {
+        id: e.id,
+        title: e.description,
+        amountCents: e.amount_cents,
+        currency: e.currency,
+        emoji: e.group?.emoji ?? '🧾',
+        tint: tintFor(groupName || e.group_id),
+        groupId: e.group_id,
+        expenseId: e.id,
+        settled: settledByGroup.get(e.group_id) ?? false,
+        meta: [
+          relativeDay(`${e.expense_date}T00:00:00`),
+          groupName,
+          people > 0 ? `${people} ${people === 1 ? 'person' : 'people'}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      };
+    });
+  }, [recentExpenses, groupById, settledByGroup]);
 
   const firstName = (profile?.display_name ?? '').trim().split(/\s+/)[0] || 'there';
   const isLoading = groupsLoading || balancesLoading;
@@ -70,51 +113,57 @@ export default function HomeScreen() {
     <View style={styles.headerStack}>
       <View style={styles.topRow}>
         <View style={styles.greeting}>
-          <ThemedText type="small" themeColor="textSecondary">
+          <Text style={[styles.greetingLabel, { color: theme.textSecondary }]}>
             {greetingForNow()}
-          </ThemedText>
-          <ThemedText type="subtitle">{firstName}</ThemedText>
+          </Text>
+          <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>
+            {firstName}
+          </Text>
         </View>
         <Pressable onPress={() => router.push('/account')} accessibilityLabel="Account">
-          <Avatar name={profile?.display_name ?? session?.user.email ?? '?'} size={40} />
+          <Avatar name={profile?.display_name ?? session?.user.email ?? '?'} size={48} />
         </Pressable>
       </View>
 
-      <Card tone="ink" onPress={() => router.push('/quick-add')} style={styles.hero}>
-        <View style={styles.heroRow}>
-          <View style={styles.heroIcon}>
-            <Text style={styles.heroGlyph}>🧾</Text>
-          </View>
-          <View style={styles.heroText}>
-            <Text style={[styles.heroTitle, { color: theme.onInk }]}>Make a new bill</Text>
-            <Text style={[styles.heroSubtitle, { color: theme.onInk }]}>
-              Add an expense and split it
-            </Text>
-          </View>
-        </View>
-      </Card>
+      <View style={styles.actions}>
+        <ActionCard
+          tone="ink"
+          glyph="🧭"
+          title="Plan a trip"
+          subtitle="Vacations, groups & shared costs"
+          onPress={() => router.push('/new-group')}
+        />
+        <ActionCard
+          tint="lavender"
+          glyph="⚡"
+          title="Quick split"
+          subtitle="Split a bill in seconds, no trip needed"
+          onPress={() => router.push('/quick-add')}
+        />
+      </View>
 
       <View style={styles.statRow}>
-        <Card tone="ink" style={styles.statCard}>
-          <Text style={[styles.statAmount, { color: theme.onInk }]}>
-            {formatCents(dashboard?.owedToMeCents ?? 0, currency)}
-          </Text>
-          <Text style={[styles.statLabel, { color: theme.onInk }]}>owed to you</Text>
+        <Card style={styles.statCard}>
+          <Money
+            cents={dashboard?.owedToMeCents ?? 0}
+            currency={currency}
+            themeColor="positive"
+            trimZeroCents
+          />
+          <Text style={[styles.statLabel, { color: theme.textSecondary }]}>owed to you</Text>
         </Card>
         <Card style={styles.statCard}>
-          <ThemedText style={styles.statAmount}>
-            {formatCents(dashboard?.iOweCents ?? 0, currency)}
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            you owe
-          </ThemedText>
+          <Money
+            cents={dashboard?.iOweCents ?? 0}
+            currency={currency}
+            themeColor="negative"
+            trimZeroCents
+          />
+          <Text style={[styles.statLabel, { color: theme.textSecondary }]}>you owe</Text>
         </Card>
       </View>
 
-      <View style={styles.sectionHeader}>
-        <ThemedText type="smallBold">Past bills</ThemedText>
-        <TextButton title="New" onPress={() => router.push('/quick-add')} />
-      </View>
+      <SectionLabel style={styles.sectionLabel}>Recent activity</SectionLabel>
 
       {isLoading && <ActivityIndicator color={theme.accent} style={styles.loader} />}
     </View>
@@ -134,7 +183,7 @@ export default function HomeScreen() {
               <View style={styles.empty}>
                 <Text style={styles.emptyEmoji}>🧾</Text>
                 <ThemedText themeColor="textSecondary" style={styles.center}>
-                  No bills yet. Make your first one — no group setup needed.
+                  Nothing yet. Start a trip, or split one bill in seconds.
                 </ThemedText>
               </View>
             ) : null
@@ -144,17 +193,26 @@ export default function HomeScreen() {
               onPress={() => router.push(`/group/${item.groupId}/expense/${item.expenseId}`)}
               style={styles.billRow}>
               <View style={styles.billRowInner}>
-                <Avatar emoji={item.emoji} size={44} />
+                <Avatar emoji={item.emoji} size={48} color={item.tint.bg} />
                 <View style={styles.billText}>
-                  <ThemedText numberOfLines={1}>{item.title}</ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                    {[item.when, item.groupName].filter(Boolean).join(' · ')}
-                  </ThemedText>
+                  <Text style={[styles.billTitle, { color: theme.text }]} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  <Text style={[styles.billMeta, { color: theme.textSecondary }]} numberOfLines={1}>
+                    {item.meta}
+                  </Text>
+                  <StatusPill
+                    tone={item.settled ? 'settled' : 'info'}
+                    label={item.settled ? 'Settled' : 'Needs follow-up'}
+                  />
                 </View>
                 {item.amountCents != null && (
-                  <ThemedText type="smallBold" style={styles.billAmount}>
-                    {formatCents(item.amountCents, item.currency)}
-                  </ThemedText>
+                  <View style={styles.billAmount}>
+                    <Money cents={item.amountCents} currency={item.currency} trimZeroCents />
+                    <Text style={[styles.billAmountCaption, { color: theme.textSecondary }]}>
+                      total
+                    </Text>
+                  </View>
                 )}
               </View>
             </Card>
@@ -182,79 +240,56 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   headerStack: {
-    gap: Spacing.three,
-    paddingTop: Spacing.three,
+    paddingTop: Spacing.four,
     paddingBottom: Spacing.two,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: Spacing.three,
+    paddingBottom: Spacing.four,
   },
   greeting: {
-    gap: Spacing.half,
-  },
-  hero: {
-    padding: Spacing.three,
-  },
-  heroRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-  },
-  heroIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: Radius.item,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(247,244,237,0.14)',
-  },
-  heroGlyph: {
-    fontSize: 24,
-  },
-  heroText: {
     flex: 1,
     gap: 2,
   },
-  heroTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    lineHeight: 24,
+  greetingLabel: {
+    fontSize: 16,
+    lineHeight: 22,
   },
-  heroSubtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-    opacity: 0.75,
+  name: {
+    fontSize: 36,
+    lineHeight: 42,
+    fontWeight: '700',
+    letterSpacing: -0.5,
   },
+  actions: {
+    gap: Spacing.two,
+  },
+  /** Balance summary — kept lighter than the ink hero so it doesn't compete. */
   statRow: {
     flexDirection: 'row',
     gap: Spacing.two,
+    paddingTop: Spacing.two,
   },
   statCard: {
     flex: 1,
-    gap: Spacing.one,
-  },
-  statAmount: {
-    fontSize: 26,
-    lineHeight: 30,
-    fontWeight: '700',
+    gap: Spacing.half,
   },
   statLabel: {
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
-    opacity: 0.75,
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  sectionLabel: {
+    paddingTop: Spacing.five,
+    paddingBottom: Spacing.three,
   },
   loader: {
     marginTop: Spacing.three,
   },
   billRow: {
-    paddingVertical: Spacing.two,
+    paddingVertical: Spacing.three,
     paddingHorizontal: Spacing.three,
   },
   billRowInner: {
@@ -264,10 +299,24 @@ const styles = StyleSheet.create({
   },
   billText: {
     flex: 1,
-    gap: Spacing.half,
+    gap: Spacing.one,
+    alignItems: 'flex-start',
+  },
+  billTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  billMeta: {
+    fontSize: 15,
+    lineHeight: 20,
   },
   billAmount: {
-    fontSize: 16,
+    alignItems: 'flex-end',
+  },
+  billAmountCaption: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   empty: {
     alignItems: 'center',

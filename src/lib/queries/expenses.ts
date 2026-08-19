@@ -6,7 +6,6 @@ import { ensureQuickGroup } from '@/lib/queries/groups';
 import { findMemberId, type Person } from '@/lib/quick-group';
 import type { ScannedReceipt } from '@/lib/receipt';
 import { type Split } from '@/lib/split';
-import { splitByItems } from '@/lib/split-items';
 import { supabase } from '@/lib/supabase';
 
 /** Non-deleted expenses for a group, newest first, with their splits. */
@@ -341,13 +340,14 @@ export function useCreateQuickBill() {
 }
 
 /**
- * Itemized "who had what" bill. Same materialize-on-save shape as the quick
- * bill, but the split comes from splitByItems: each item is divided among the
- * people who shared it, then tax + tip go by how much each person ordered.
- * Compute-only — the final per-person shares are stored as a normal expense
- * (the item assignments themselves are not persisted).
+ * Quick bill with an explicit split. Same materialize-on-save shape as the
+ * plain quick bill, but the caller has already decided each person's share —
+ * evenly, exact amounts, or per-item — so this hook stays split-method
+ * agnostic and only maps picked people onto the seats the group ends up with.
+ * Compute-only: the final per-person shares are stored as a normal expense
+ * (item assignments, if any, are not persisted).
  */
-export function useCreateItemizedBill() {
+export function useCreateSplitBill() {
   const queryClient = useQueryClient();
   const { session } = useSession();
 
@@ -357,10 +357,11 @@ export function useCreateItemizedBill() {
       description: string;
       currency: string;
       paidByKey: string;
-      taxCents: number;
-      tipCents: number;
-      /** each item's price + the person keys ('me' or person.key) who shared it */
-      items: { amountCents: number; memberKeys: string[] }[];
+      amountCents: number;
+      /** final per-person shares, keyed by 'me' or person.key */
+      splits: { memberKey: string; amountCents: number }[];
+      /** optional scanned-receipt breakdown to store on the expense */
+      receipt?: ScannedReceipt | null;
     }) => {
       const myUserId = session!.user.id;
       const { groupId, members } = await ensureQuickGroup(myUserId, input.people);
@@ -374,16 +375,12 @@ export function useCreateItemizedBill() {
         return person ? findMemberId(members, person) : undefined;
       }
 
-      const assignedItems = input.items.map((it) => ({
-        amountCents: it.amountCents,
-        memberIds: it.memberKeys
-          .map((k) => memberIdForKey(k))
-          .filter((x): x is string => !!x),
-      }));
+      const splits = input.splits
+        .map((s) => ({ memberId: memberIdForKey(s.memberKey), amountCents: s.amountCents }))
+        .filter((s): s is { memberId: string; amountCents: number } => !!s.memberId);
+      if (splits.length === 0) throw new Error('Could not match anyone to a seat in the group.');
 
-      const splits = splitByItems(assignedItems, input.taxCents, input.tipCents);
-      const amountCents =
-        input.items.reduce((s, it) => s + it.amountCents, 0) + input.taxCents + input.tipCents;
+      const amountCents = input.amountCents;
       const paidByMemberId = memberIdForKey(input.paidByKey) ?? myMemberId;
 
       const { data, error } = await supabase.rpc('create_expense', {
@@ -395,6 +392,17 @@ export function useCreateItemizedBill() {
         p_splits: splits.map((s) => ({ member_id: s.memberId, amount_cents: s.amountCents })),
       });
       if (error) throw error;
+
+      if (input.receipt && data) {
+        // Best-effort: the expense already exists, so don't fail the save if
+        // the receipt column isn't there yet (migration not applied).
+        const { error: receiptError } = await supabase
+          .from('expenses')
+          .update({ receipt: input.receipt as unknown as Json })
+          .eq('id', data as string);
+        if (receiptError) console.warn('Could not save receipt details:', receiptError.message);
+      }
+
       return { groupId, expenseId: data as string };
     },
     onSuccess: () => {

@@ -9,18 +9,24 @@ export default function AppLayout() {
         name="change-password"
         options={{ title: 'Change password', presentation: 'modal' }}
       />
+      <Stack.Screen name="edit-profile" options={{ title: 'Edit profile' }} />
+      <Stack.Screen name="payment-methods" options={{ title: 'Payment methods' }} />
+      {/* The chooser draws its own grabber + title + close, so no nav header. */}
       <Stack.Screen
         name="quick-add"
-        options={{ title: 'Add expense', presentation: 'modal' }}
+        options={{ headerShown: false, presentation: 'modal' }}
       />
+      {/* Draws its own grabber + back/close header, so no nav header. */}
+      <Stack.Screen name="new-bill" options={{ headerShown: false, presentation: 'modal' }} />
       <Stack.Screen
         name="itemized-bill"
-        options={{ title: 'Split by item', presentation: 'modal' }}
+        options={{ title: 'Split the bill', presentation: 'modal' }}
       />
       <Stack.Screen name="group/[id]/index" options={{ title: '' }} />
+      {/* Draws its own grabber + back/close header, like the quick-split flow. */}
       <Stack.Screen
         name="group/[id]/add-expense"
-        options={{ title: 'Add expense', presentation: 'modal' }}
+        options={{ headerShown: false, presentation: 'modal' }}
       />
       <Stack.Screen
         name="group/[id]/settle"

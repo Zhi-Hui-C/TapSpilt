@@ -17,6 +17,27 @@ export type ScannedReceipt = {
 };
 
 /**
+ * Hand a freshly scanned receipt to the next screen.
+ *
+ * The picker has to open from inside the tap that asked for it — browsers only
+ * allow a file dialog while a user gesture is live, and code that runs after a
+ * route change no longer qualifies. So the chooser scans first and parks the
+ * result here, rather than serialising a whole receipt through route params.
+ */
+let stashed: ScannedReceipt | null = null;
+
+export function stashScannedReceipt(receipt: ScannedReceipt): void {
+  stashed = receipt;
+}
+
+/** Reads once — a second call returns null, so a remount can't re-apply it. */
+export function takeScannedReceipt(): ScannedReceipt | null {
+  const receipt = stashed;
+  stashed = null;
+  return receipt;
+}
+
+/**
  * Let the user pick/take a receipt photo and send it to the scan-receipt
  * Edge Function. Returns null if the user cancels.
  */

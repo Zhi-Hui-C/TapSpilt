@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -100,6 +100,13 @@ export default function GroupScreen() {
         <ActivityIndicator color={theme.accent} />
       </ThemedView>
     );
+  }
+
+  // A quick split's group is bookkeeping, not a place — it only exists to hold
+  // the seats the split is attributed to. Reaching it (deep link, back button)
+  // sends you Home rather than showing a "trip" the user never made.
+  if (group.is_hidden) {
+    return <Redirect href="/" />;
   }
 
   const balancesByMember: Record<string, number> = {};
