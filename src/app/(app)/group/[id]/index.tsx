@@ -53,7 +53,8 @@ export default function GroupScreen() {
     try {
       const url = await createInvite.mutateAsync({ memberId });
       const result = await shareLink(url, `Join "${group?.name}" on TapSplit`);
-      setInviteMessage(result);
+      // A blocked clipboard write doesn't mean a bad link — show it to copy.
+      setInviteMessage(result.copied ? result.message : `${result.message} ${result.url}`);
     } catch (e) {
       setInviteMessage(e instanceof Error ? e.message : 'Could not create invite');
     }

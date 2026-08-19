@@ -37,6 +37,8 @@ export default function ExpenseDetailScreen() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [settleError, setSettleError] = useState<string | null>(null);
   const [shareMessage, setShareMessage] = useState<string | null>(null);
+  /** Set when the clipboard write was blocked — the link is shown to copy. */
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
 
   /**
    * A quick split has no "trip" to go back to — its group is bookkeeping. So
@@ -73,10 +75,14 @@ export default function ExpenseDetailScreen() {
 
   async function handleShare() {
     setShareMessage(null);
+    setShareUrl(null);
     try {
       const url = await createShare.mutateAsync();
       const result = await shareLink(url, `${expense?.description} — who owes what`);
-      setShareMessage(result);
+      setShareMessage(result.message);
+      // Copying can be refused because minting the link outlived the tap that
+      // asked for it; the link is fine, so show it rather than reporting failure.
+      if (!result.copied) setShareUrl(result.url);
     } catch (e) {
       setShareMessage(e instanceof Error ? e.message : 'Could not create a link');
     }
@@ -332,6 +338,14 @@ export default function ExpenseDetailScreen() {
               {shareMessage}
             </ThemedText>
           ) : null}
+          {shareUrl ? (
+            <ThemedText
+              selectable
+              type="small"
+              style={[styles.shareUrl, { color: theme.accent, borderColor: theme.border }]}>
+              {shareUrl}
+            </ThemedText>
+          ) : null}
           <ThemedText type="small" themeColor="textSecondary" style={styles.shareNote}>
             A read-only summary of this bill. It doesn&apos;t let anyone join the group or change
             anything.
@@ -466,6 +480,12 @@ const styles = StyleSheet.create({
   },
   shareNote: {
     paddingHorizontal: Spacing.one,
+  },
+  shareUrl: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: Radius.item,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
   },
   pressed: {
     opacity: 0.6,
