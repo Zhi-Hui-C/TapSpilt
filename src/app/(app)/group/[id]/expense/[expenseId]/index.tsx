@@ -150,7 +150,7 @@ export default function ExpenseDetailScreen() {
   const payerProfile = group.members.find((m) => m.id === expense.paid_by)?.profile ?? null;
   const payLinks =
     !iAmPayer && settleTargets.length > 0
-      ? buildPaymentLinks(payerProfile, settleTargets[0].amountCents, `BillSplitter: ${expense.description}`)
+      ? buildPaymentLinks(payerProfile, settleTargets[0].amountCents, `TapSplit: ${expense.description}`)
       : [];
 
   return (

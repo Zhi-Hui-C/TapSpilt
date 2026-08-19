@@ -52,7 +52,7 @@ export default function GroupScreen() {
     setInviteMessage(null);
     try {
       const url = await createInvite.mutateAsync({ memberId });
-      const result = await shareLink(url, `Join "${group?.name}" on BillSplitter`);
+      const result = await shareLink(url, `Join "${group?.name}" on TapSplit`);
       setInviteMessage(result);
     } catch (e) {
       setInviteMessage(e instanceof Error ? e.message : 'Could not create invite');

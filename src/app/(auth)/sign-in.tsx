@@ -36,7 +36,7 @@ export default function SignInScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.form}>
           <ThemedText type="subtitle" style={styles.heading}>
-            BillSplitter
+            TapSplit
           </ThemedText>
           <ThemedText themeColor="textSecondary" style={styles.heading}>
             Welcome back

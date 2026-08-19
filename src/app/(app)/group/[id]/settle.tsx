@@ -116,7 +116,7 @@ export default function SettleScreen() {
                   const payLinks = buildPaymentLinks(
                     receiver?.profile ?? null,
                     s.amountCents,
-                    `BillSplitter: ${group.name}`
+                    `TapSplit: ${group.name}`
                   );
                   return (
                     <Card key={idx} style={styles.suggestion}>
@@ -217,7 +217,7 @@ export default function SettleScreen() {
             const fromName = memberName(s.fromMemberId);
             const toName = memberName(s.toMemberId);
             const payLinks = iAmPayer
-              ? buildPaymentLinks(receiver?.profile ?? null, s.amountCents, `BillSplitter: ${group.name}`)
+              ? buildPaymentLinks(receiver?.profile ?? null, s.amountCents, `TapSplit: ${group.name}`)
               : [];
             const title = iAmPayer ? `Pay ${toName}` : iAmReceiver ? `${fromName} owes you` : `${fromName} → ${toName}`;
             return (
