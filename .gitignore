@@ -30,8 +30,10 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# local env files (eas env:pull writes these). .env.example stays tracked.
+.env
+.env.*
+!.env.example
 
 # typescript
 *.tsbuildinfo
@@ -41,7 +43,6 @@ example
 # generated native folders
 /ios
 /android
-.env
 
 # supabase edge function local secrets
 supabase/functions/.env
