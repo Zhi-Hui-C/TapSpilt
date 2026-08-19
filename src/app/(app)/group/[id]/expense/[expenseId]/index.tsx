@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { FormError, PrimaryButton } from '@/components/form';
 import { ReceiptReview } from '@/components/receipt-review';
@@ -16,8 +16,12 @@ import { billStatus, shareState } from '@/lib/bill-status';
 import { confirmAsync } from '@/lib/confirm';
 import { formatCents } from '@/lib/money';
 import type { ScannedReceipt } from '@/lib/receipt';
+import { buildPaymentLinks } from '@/lib/payments';
+import { useCreateBillShare } from '@/lib/queries/bill-share';
+import { shareLink } from '@/lib/share';
 import { useBalances, useDeleteExpense, useExpense } from '@/lib/queries/expenses';
 import { useGroup } from '@/lib/queries/groups';
+import { useCreateSettlement } from '@/lib/queries/settlements';
 
 export default function ExpenseDetailScreen() {
   const { id, expenseId } = useLocalSearchParams<{ id: string; expenseId: string }>();
@@ -28,7 +32,55 @@ export default function ExpenseDetailScreen() {
   const { data: balances } = useBalances(id);
   const { session } = useSession();
   const deleteExpense = useDeleteExpense(id!);
+  const createSettlement = useCreateSettlement(id!);
+  const createShare = useCreateBillShare(expenseId!);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [settleError, setSettleError] = useState<string | null>(null);
+  const [shareMessage, setShareMessage] = useState<string | null>(null);
+
+  /**
+   * A quick split has no "trip" to go back to — its group is bookkeeping. So
+   * for hidden groups every exit from this bill leads Home instead.
+   */
+  const isQuickSplit = !!group?.is_hidden;
+
+  function leave() {
+    if (isQuickSplit) return router.replace('/');
+    if (router.canGoBack()) router.back();
+    else router.replace(`/group/${id}`);
+  }
+
+  async function recordPayment(fromMemberId: string, toMemberId: string, amountCents: number) {
+    setSettleError(null);
+    const from = group?.members.find((m) => m.id === fromMemberId)?.display_name ?? 'They';
+    const to = group?.members.find((m) => m.id === toMemberId)?.display_name ?? 'them';
+    const ok = await confirmAsync(
+      'Record payment',
+      `${from} paid ${to} ${formatCents(amountCents, expense?.currency ?? 'USD')}?`
+    );
+    if (!ok) return;
+    try {
+      await createSettlement.mutateAsync({
+        fromMemberId,
+        toMemberId,
+        amountCents,
+        currency: expense?.currency ?? 'USD',
+      });
+    } catch (e) {
+      setSettleError(e instanceof Error ? e.message : 'Could not record payment');
+    }
+  }
+
+  async function handleShare() {
+    setShareMessage(null);
+    try {
+      const url = await createShare.mutateAsync();
+      const result = await shareLink(url, `${expense?.description} — who owes what`);
+      setShareMessage(result);
+    } catch (e) {
+      setShareMessage(e instanceof Error ? e.message : 'Could not create a link');
+    }
+  }
 
   async function handleDelete() {
     setDeleteError(null);
@@ -39,8 +91,7 @@ export default function ExpenseDetailScreen() {
     if (!ok) return;
     try {
       await deleteExpense.mutateAsync(expenseId!);
-      if (router.canGoBack()) router.back();
-      else router.replace(`/group/${id}`);
+      leave();
     } catch (e) {
       setDeleteError(e instanceof Error ? e.message : 'Could not delete');
     }
@@ -57,6 +108,9 @@ export default function ExpenseDetailScreen() {
   const memberName = (memberId: string | null) =>
     group.members.find((m) => m.id === memberId)?.display_name ?? 'former member';
 
+  const myMemberId = group.members.find((m) => m.linked_user_id === session?.user.id)?.id;
+  const iAmPayer = !!myMemberId && myMemberId === expense.paid_by;
+
   const balancesByMember: Record<string, number> = {};
   for (const b of balances ?? []) {
     if (b.member_id) balancesByMember[b.member_id] = b.balance_cents ?? 0;
@@ -69,9 +123,54 @@ export default function ExpenseDetailScreen() {
   const isHost =
     group.members.find((m) => m.linked_user_id === session?.user.id)?.role === 'admin';
 
+  /**
+   * What's worth recording right now for one share: this bill's amount, but
+   * never more than the person still owes the group on net.
+   *
+   * Settlements are recorded between people, not against a bill, so someone
+   * who has already paid down most of what they owe shouldn't be offered this
+   * bill's full share — that would push them into credit.
+   */
+  function settleableCents(memberId: string, shareCents: number): number {
+    const net = balancesByMember[memberId] ?? 0;
+    if (net >= 0) return 0; // square with the group already
+    return Math.min(shareCents, -net);
+  }
+
+  /** Whose debt this screen can act on: mine if I owe, everyone's if I'm owed. */
+  const settleTargets = expense.expense_splits
+    .filter((s) => s.member_id !== expense.paid_by)
+    .filter((s) => (iAmPayer ? true : s.member_id === myMemberId))
+    .map((s) => ({
+      memberId: s.member_id,
+      amountCents: settleableCents(s.member_id, s.amount_cents),
+    }))
+    .filter((t) => t.amountCents > 0);
+
+  const payerProfile = group.members.find((m) => m.id === expense.paid_by)?.profile ?? null;
+  const payLinks =
+    !iAmPayer && settleTargets.length > 0
+      ? buildPaymentLinks(payerProfile, settleTargets[0].amountCents, `BillSplitter: ${expense.description}`)
+      : [];
+
   return (
     <ThemedView style={styles.container}>
-      <Stack.Screen options={{ title: expense.description }} />
+      <Stack.Screen
+        options={{
+          title: expense.description,
+          // Default back would pop into the hidden group; send them Home.
+          ...(isQuickSplit
+            ? {
+                headerBackVisible: false,
+                headerLeft: () => (
+                  <Pressable onPress={() => router.replace('/')} hitSlop={8}>
+                    <ThemedText type="linkPrimary">Done</ThemedText>
+                  </Pressable>
+                ),
+              }
+            : null),
+        }}
+      />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <ThemedText type="title" style={styles.amount}>
           {formatCents(expense.amount_cents, expense.currency)}
@@ -115,6 +214,85 @@ export default function ExpenseDetailScreen() {
           })}
         </Card>
 
+        {settleTargets.length > 0 && (
+          <>
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
+              SETTLE UP
+            </ThemedText>
+
+            {iAmPayer ? (
+              settleTargets.map((t) => (
+                <Card key={t.memberId} style={styles.settleCard}>
+                  <View style={styles.settleTop}>
+                    <Avatar name={memberName(t.memberId)} size={40} />
+                    <View style={styles.settleInfo}>
+                      <ThemedText numberOfLines={1}>{memberName(t.memberId)} owes you</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        mark it once the money reaches you
+                      </ThemedText>
+                    </View>
+                    <ThemedText type="smallBold">
+                      {formatCents(t.amountCents, expense.currency)}
+                    </ThemedText>
+                  </View>
+                  <PrimaryButton
+                    title="Mark as received"
+                    loading={createSettlement.isPending}
+                    onPress={() => recordPayment(t.memberId, expense.paid_by, t.amountCents)}
+                  />
+                </Card>
+              ))
+            ) : (
+              <Card style={styles.settleCard}>
+                <View style={styles.settleTop}>
+                  <Avatar name={memberName(expense.paid_by)} size={40} />
+                  <View style={styles.settleInfo}>
+                    <ThemedText numberOfLines={1}>Pay {memberName(expense.paid_by)}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      your share of this bill
+                    </ThemedText>
+                  </View>
+                  <ThemedText type="smallBold">
+                    {formatCents(settleTargets[0].amountCents, expense.currency)}
+                  </ThemedText>
+                </View>
+
+                {payLinks.length > 0 ? (
+                  <View style={styles.payRow}>
+                    {payLinks.map((link) => (
+                      <Pressable key={link.label} onPress={() => Linking.openURL(link.url)}>
+                        <View style={[styles.payChip, { borderColor: theme.accent }]}>
+                          <ThemedText type="small" style={{ color: theme.accent }}>
+                            Pay with {link.label}
+                          </ThemedText>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Ask {memberName(expense.paid_by)} how they&apos;d like to be paid.
+                  </ThemedText>
+                )}
+
+                <PrimaryButton
+                  title="I've paid"
+                  loading={createSettlement.isPending}
+                  onPress={() =>
+                    recordPayment(myMemberId!, expense.paid_by, settleTargets[0].amountCents)
+                  }
+                />
+              </Card>
+            )}
+
+            <ThemedText type="small" themeColor="textSecondary" style={styles.settleNote}>
+              Payments are recorded between people, not against one bill — so this counts toward
+              everything you owe each other.
+            </ThemedText>
+            <FormError message={settleError} />
+          </>
+        )}
+
         {expense.receipt ? (
           <>
             <ThemedText type="smallBold" themeColor="textSecondary" style={styles.sectionLabel}>
@@ -134,6 +312,31 @@ export default function ExpenseDetailScreen() {
             </ThemedText>
           </Card>
         ) : null}
+
+        {/* Anyone on the bill can hand out the summary — it grants nothing. */}
+        <View style={styles.actions}>
+          <Pressable
+            onPress={handleShare}
+            disabled={createShare.isPending}
+            style={({ pressed }) => [
+              styles.shareBtn,
+              { borderColor: theme.border, backgroundColor: theme.backgroundElement },
+              pressed && styles.pressed,
+            ]}>
+            <ThemedText type="smallBold">
+              {createShare.isPending ? 'Creating link…' : 'Share who owes what'}
+            </ThemedText>
+          </Pressable>
+          {shareMessage ? (
+            <ThemedText type="small" themeColor="textSecondary" style={styles.shareNote}>
+              {shareMessage}
+            </ThemedText>
+          ) : null}
+          <ThemedText type="small" themeColor="textSecondary" style={styles.shareNote}>
+            A read-only summary of this bill. It doesn&apos;t let anyone join the group or change
+            anything.
+          </ThemedText>
+        </View>
 
         {isHost && (
           <View style={styles.actions}>
@@ -225,6 +428,44 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
     borderWidth: 1,
     paddingVertical: 16,
+  },
+  settleCard: {
+    gap: Spacing.three,
+  },
+  settleTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  settleInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.half,
+  },
+  payRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+  },
+  payChip: {
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  settleNote: {
+    paddingHorizontal: Spacing.one,
+  },
+  shareBtn: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 14,
+  },
+  shareNote: {
+    paddingHorizontal: Spacing.one,
   },
   pressed: {
     opacity: 0.6,

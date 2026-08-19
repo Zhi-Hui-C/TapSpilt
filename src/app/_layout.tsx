@@ -31,6 +31,8 @@ function RootNavigator() {
         </Stack.Protected>
         {/* reachable signed-in or not: stores the token and routes through auth */}
         <Stack.Screen name="join/[token]" options={{ headerShown: true, title: 'Join group' }} />
+        {/* read-only bill summary; needs no account at all, and grants nothing */}
+        <Stack.Screen name="bill/[token]" options={{ headerShown: true, title: 'Bill' }} />
       </Stack>
     </>
   );

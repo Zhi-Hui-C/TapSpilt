@@ -76,6 +76,48 @@ export type Database = {
           },
         ]
       }
+      bill_shares: {
+        Row: {
+          created_at: string
+          created_by: string
+          expense_id: string
+          id: string
+          revoked_at: string | null
+          token: string
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          expense_id: string
+          id?: string
+          revoked_at?: string | null
+          token?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          expense_id?: string
+          id?: string
+          revoked_at?: string | null
+          token?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bill_shares_expense_id_fkey"
+            columns: ["expense_id"]
+            isOneToOne: false
+            referencedRelation: "expenses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bill_shares_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       expense_splits: {
         Row: {
           amount_cents: number
@@ -535,6 +577,7 @@ export type Database = {
       }
       delete_expense: { Args: { p_expense_id: string }; Returns: undefined }
       delete_group: { Args: { p_group_id: string }; Returns: undefined }
+      get_shared_bill: { Args: { p_token: string }; Returns: Json }
       get_invite_preview: {
         Args: { p_token: string }
         Returns: {
