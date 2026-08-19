@@ -1,0 +1,23 @@
+# Production web deploy, run on EAS's servers.
+#
+# The `deploy` job type exports the web bundle and ships it to EAS Hosting, so
+# nothing here runs on a laptop. Because it builds in the cloud there is no
+# .env file: EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY have to
+# exist as environment variables on the `production` environment in the Expo
+# dashboard, or the app ships unable to reach Supabase. They are inlined at
+# build time, so they must be set BEFORE a run, not after.
+name: Deploy
+
+on:
+  push:
+    branches: ['main']
+  # Lets a run be started by hand rather than only by a push.
+  workflow_dispatch: {}
+
+jobs:
+  deploy:
+    type: deploy
+    name: Deploy to production
+    environment: production
+    params:
+      prod: true

@@ -1,0 +1,17 @@
+# Preview deploy for every pull request, commented back onto the PR.
+# Deliberately not `prod: true` — this gets its own throwaway URL and never
+# touches the live site.
+name: PR Preview
+
+on:
+  pull_request: {}
+
+jobs:
+  deploy:
+    type: deploy
+    name: Deploy PR preview
+    environment: preview
+
+  comment:
+    needs: [deploy]
+    type: github-comment
