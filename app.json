@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "BillSpliter",
-    "slug": "BillSpliter",
+    "name": "TapSplit",
+    "slug": "tapsplit",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "billspliter",
+    "scheme": "tapsplit",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"
