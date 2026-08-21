@@ -1,98 +1,117 @@
 import {
   Tabs,
   TabList,
-  TabTrigger,
   TabSlot,
-  TabTriggerSlotProps,
-  TabListProps,
+  TabTrigger,
+  type TabListProps,
+  type TabTriggerSlotProps,
 } from 'expo-router/ui';
-import { Pressable, View, StyleSheet } from 'react-native';
-
-import { ThemedText } from './themed-text';
-import { ThemedView } from './themed-view';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
+/**
+ * Bottom tab bar: flush to the edge on the paper background, separated by a
+ * hairline rather than a card. Glyphs are emoji placeholders — swap the
+ * `glyph` prop for an icon component when the icon set is picked.
+ */
 export default function AppTabs() {
   return (
     <Tabs>
-      <TabSlot style={{ height: '100%' }} />
+      <TabSlot style={styles.slot} />
       <TabList asChild>
-        <CustomTabList>
+        <TabBar>
           <TabTrigger name="index" href="/" asChild>
-            <TabButton>Bills</TabButton>
+            <TabButton glyph="🧾">Trips</TabButton>
           </TabTrigger>
           <TabTrigger name="friends" href="/friends" asChild>
-            <TabButton>Friends</TabButton>
+            <TabButton glyph="👥">Friends</TabButton>
           </TabTrigger>
           <TabTrigger name="account" href="/account" asChild>
-            <TabButton>Me</TabButton>
+            <TabButton glyph="👤">Me</TabButton>
           </TabTrigger>
-        </CustomTabList>
+        </TabBar>
       </TabList>
     </Tabs>
   );
 }
 
-export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
+export function TabButton({
+  children,
+  isFocused,
+  glyph,
+  ...props
+}: TabTriggerSlotProps & { glyph?: string }) {
+  const theme = useTheme();
+  const color = isFocused ? theme.text : theme.textSecondary;
+
   return (
-    <Pressable {...props} style={({ pressed }) => pressed && styles.pressed}>
-      <ThemedView
-        type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
-        style={styles.tabButtonView}>
-        <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
-          {children}
-        </ThemedText>
-      </ThemedView>
+    <Pressable
+      {...props}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: !!isFocused }}
+      style={({ pressed }) => [styles.tab, pressed && styles.pressed]}>
+      <Text style={[styles.glyph, !isFocused && styles.glyphMuted]}>{glyph}</Text>
+      <Text style={[styles.label, { color }, isFocused && styles.labelActive]}>{children}</Text>
     </Pressable>
   );
 }
 
-export function CustomTabList(props: TabListProps) {
+export function TabBar(props: TabListProps) {
+  const theme = useTheme();
   return (
-    <View {...props} style={styles.tabListContainer}>
-      <ThemedView type="backgroundElement" style={styles.innerContainer}>
-        {props.children}
-      </ThemedView>
+    <View
+      {...props}
+      style={[styles.bar, { backgroundColor: theme.background, borderTopColor: theme.border }]}>
+      <View style={styles.barInner}>{props.children}</View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  tabListContainer: {
+  slot: {
+    height: '100%',
+  },
+  bar: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    padding: Spacing.three,
-    justifyContent: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
-    flexDirection: 'row',
   },
-  innerContainer: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.five,
-    borderRadius: Spacing.five,
+  barInner: {
     flexDirection: 'row',
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.three,
+  },
+  tab: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    flexGrow: 1,
-    gap: Spacing.two,
-    maxWidth: MaxContentWidth,
+    gap: Spacing.one,
+    paddingVertical: Spacing.one,
+  },
+  glyph: {
+    fontSize: 22,
+    lineHeight: 26,
+  },
+  /** Unselected glyphs recede rather than changing colour, since emoji ignore it. */
+  glyphMuted: {
+    opacity: 0.45,
+  },
+  label: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+  },
+  labelActive: {
+    fontWeight: '700',
   },
   pressed: {
-    opacity: 0.7,
-  },
-  tabButtonView: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.three,
-  },
-  externalPressable: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: Spacing.one,
-    marginLeft: Spacing.three,
+    opacity: 0.6,
   },
 });

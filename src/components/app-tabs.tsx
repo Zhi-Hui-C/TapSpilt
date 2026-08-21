@@ -14,8 +14,8 @@ export default function AppTabs() {
       tintColor={colors.text}
       labelStyle={{ selected: { color: colors.text } }}>
       <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>Bills</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="rectangle.stack" />
+        <NativeTabs.Trigger.Label>Trips</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="doc.text" />
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="friends">
