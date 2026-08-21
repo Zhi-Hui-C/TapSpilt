@@ -23,7 +23,7 @@ export default function AppTabs() {
       <TabList asChild>
         <TabBar>
           <TabTrigger name="index" href="/" asChild>
-            <TabButton glyph="🧾">Trips</TabButton>
+            <TabButton glyph="🧾">Home</TabButton>
           </TabTrigger>
           <TabTrigger name="friends" href="/friends" asChild>
             <TabButton glyph="👥">Friends</TabButton>
