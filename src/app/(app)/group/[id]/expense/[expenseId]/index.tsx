@@ -169,8 +169,12 @@ export default function ExpenseDetailScreen() {
             ? {
                 headerBackVisible: false,
                 headerLeft: () => (
-                  <Pressable onPress={() => router.replace('/')} hitSlop={8}>
-                    <ThemedText type="linkPrimary">Done</ThemedText>
+                  <Pressable
+                    onPress={() => router.replace('/')}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back to your bills">
+                    <ThemedText type="linkPrimary">‹ Bills</ThemedText>
                   </Pressable>
                 ),
               }
